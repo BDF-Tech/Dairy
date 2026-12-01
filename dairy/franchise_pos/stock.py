@@ -10,6 +10,7 @@ rows in `Franchise Stock Ledger`:
 	+ Sale Return         (Franchise Sale return)
 	- Wastage             (Franchise Day Close)
 	+/- Stock Adjustment  (Franchise Day Close: counted stock vs book stock)
+	+/- Opening Stock / Stock Reconciliation (Franchise Reconciliation: a recount; part of that day's opening)
 """
 
 import frappe
@@ -19,6 +20,8 @@ from frappe.utils import add_days, flt, getdate, now, nowtime, today
 LEDGER = "Franchise Stock Ledger"
 SETTINGS = "Franchise POS Settings"
 RECEIPT = "Franchise Stock Receipt"
+RECON = "Franchise Reconciliation"
+RECOUNT_TYPES = ("Opening Stock", "Stock Reconciliation")
 
 
 def is_pos_franchise(customer):
@@ -311,12 +314,13 @@ def run_hourly():
 def day_figures(franchise, posting_date):
 	"""Per item for one day: opening, received, sold (net of sale returns), returned to BDF, system closing.
 	Wastage / adjustment rows of the same day are left out: they are what the Day Close itself decides.
-	Opening = the last Day Close count before this day + the ledger rows after it (normally none)."""
+	Opening = the last Day Close count before this day + the ledger rows after it (normally none) + a recount
+	(Franchise Reconciliation) of this day, which is counted before the day's billing."""
 	posting_date = getdate(posting_date)
 	since, base = close_snapshot(franchise, before=posting_date)
 	rows = frappe.db.sql(
 		f"""select l.item_code, max(l.item_name) item_name, max(l.uom) uom,
-			sum(if(l.posting_date < %(d)s, l.qty, 0)) opening_qty,
+			sum(if(l.posting_date < %(d)s or l.entry_type in %(recount)s, l.qty, 0)) opening_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type = 'Received from BDF', l.qty, 0)) received_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type in ('Sale', 'Sale Return'), -l.qty, 0)) sold_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type = 'Returned to BDF', -l.qty, 0)) returned_qty
@@ -324,7 +328,7 @@ def day_figures(franchise, posting_date):
 		where l.franchise = %(f)s and l.posting_date > %(since)s and l.posting_date <= %(d)s
 			and not (l.posting_date = %(d)s and l.entry_type in ('Wastage', 'Stock Adjustment'))
 		group by l.item_code""",
-		{"f": franchise, "d": posting_date, "since": since or "1900-01-01"}, as_dict=True,
+		{"f": franchise, "d": posting_date, "since": since or "1900-01-01", "recount": RECOUNT_TYPES}, as_dict=True,
 	)
 	moved = {r.item_code: r for r in rows}
 	for code, b in base.items():
@@ -343,6 +347,33 @@ def day_figures(franchise, posting_date):
 			out.append(r)
 	out.sort(key=lambda r: r.item_name or "")
 	return out
+
+
+def opening_cash(franchise, posting_date, exclude=None):
+	"""Cash in the drawer at the start of a day, as per the system:
+	the base = the latest of (cash left after the last Day Close before this day, the counted cash of a
+	Franchise Reconciliation dated after that close and on or before this day), plus the cash sales of any
+	not-yet-closed days between the base and this day. `exclude` = a document name to leave out (itself)."""
+	d = getdate(posting_date)
+	close = frappe.db.sql(
+		"""select posting_date, cash_in_drawer from `tabFranchise Day Close`
+		where franchise = %s and docstatus = 1 and posting_date < %s and name != %s
+		order by posting_date desc limit 1""", (franchise, d, exclude or ""))
+	close_date = getdate(close[0][0]) if close else None
+	recon = frappe.db.sql(
+		f"""select posting_date, counted_cash from `tab{RECON}`
+		where franchise = %s and docstatus = 1 and include_cash = 1 and posting_date <= %s
+			and posting_date > %s and name != %s
+		order by posting_date desc, creation desc limit 1""", (franchise, d, close_date or "1900-01-01", exclude or ""))
+	if recon:
+		base, sales_cond, since = flt(recon[0][1]), "posting_date >= %(since)s", getdate(recon[0][0])
+	else:
+		base, sales_cond, since = (flt(close[0][1]) if close else 0), "posting_date > %(since)s", close_date or "1900-01-01"
+	sales = frappe.db.sql(
+		f"""select sum(if(is_return, -grand_total, grand_total)) from `tabFranchise Sale`
+		where franchise = %(f)s and docstatus = 1 and ifnull(payment_mode, 'Cash') = 'Cash'
+			and {sales_cond} and posting_date < %(d)s""", {"f": franchise, "since": since, "d": d})[0][0]
+	return flt(base + flt(sales), 2)
 
 
 def day_sales(franchise, posting_date):

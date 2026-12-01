@@ -26,6 +26,7 @@ def get_columns():
 		{"label": _("UOM"), "fieldname": "uom", "fieldtype": "Data", "width": 60},
 		qty("Opening", "opening_qty"), qty("Received", "received_qty"), qty("Sold", "sold_qty"),
 		qty("Returned to BDF", "returned_qty"), qty("Wastage", "wastage_qty"), qty("Adjustment", "adjustment_qty"),
+		qty("Opening / Recount", "recount_qty"),
 		qty("Closing", "closing_qty"),
 		{"label": _("MRP"), "fieldname": "mrp", "fieldtype": "Currency", "width": 90},
 		{"label": _("Stock Value (MRP)"), "fieldname": "stock_value", "fieldtype": "Currency", "width": 130},
@@ -52,6 +53,7 @@ def get_data(filters):
 			sum(if(posting_date >= %(from_date)s and entry_type = 'Returned to BDF', -qty, 0)) returned_qty,
 			sum(if(posting_date >= %(from_date)s and entry_type = 'Wastage', -qty, 0)) wastage_qty,
 			sum(if(posting_date >= %(from_date)s and entry_type = 'Stock Adjustment', qty, 0)) adjustment_qty,
+			sum(if(posting_date >= %(from_date)s and entry_type in ('Opening Stock', 'Stock Reconciliation'), qty, 0)) recount_qty,
 			sum(qty) closing_qty
 		from `tab{LEDGER}`
 		where posting_date <= %(to_date)s {cond}
@@ -65,7 +67,7 @@ def get_data(filters):
 	out = []
 	for r in rows:
 		if not any(flt(r[k]) for k in ("opening_qty", "received_qty", "sold_qty", "returned_qty", "wastage_qty",
-										"adjustment_qty", "closing_qty")):
+										"adjustment_qty", "recount_qty", "closing_qty")):
 			continue
 		r.franchise_name = names.get(r.franchise)
 		r.mrp = mrp.get(r.item_code, 0)

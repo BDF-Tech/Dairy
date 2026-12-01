@@ -1,0 +1,219 @@
+{
+ "actions": [],
+ "autoname": "FRC-.YY..MM.-.#####",
+ "creation": "2026-11-25 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "franchise",
+  "franchise_code",
+  "franchise_name",
+  "cb1",
+  "purpose",
+  "posting_date",
+  "get_stock",
+  "sb_items",
+  "items",
+  "sb_totals",
+  "total_system_qty",
+  "total_counted_qty",
+  "cb2",
+  "total_difference_qty",
+  "total_difference_value",
+  "sb_cash",
+  "include_cash",
+  "system_cash",
+  "counted_cash",
+  "cb3",
+  "cash_difference",
+  "sb_more",
+  "remarks",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "franchise",
+   "fieldtype": "Link",
+   "label": "Franchise",
+   "options": "Customer",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "franchise_code",
+   "fieldtype": "Data",
+   "label": "Franchise Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "franchise_name",
+   "fieldtype": "Data",
+   "label": "Franchise Name",
+   "fetch_from": "franchise.customer_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "purpose",
+   "fieldtype": "Select",
+   "label": "Purpose",
+   "options": "Opening\nReconciliation",
+   "default": "Reconciliation",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Opening: the stock and cash a running shop already has when it starts on the POS (once per shop). Reconciliation: any later recount."
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Count Date",
+   "default": "Today",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Count before the day's billing starts. Cannot be a day that is already closed."
+  },
+  {
+   "fieldname": "get_stock",
+   "fieldtype": "Button",
+   "label": "Load Current Stock",
+   "depends_on": "eval:doc.docstatus==0"
+  },
+  {
+   "fieldname": "sb_items",
+   "fieldtype": "Section Break",
+   "label": "Stock"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Franchise Reconciliation Item"
+  },
+  {
+   "fieldname": "sb_totals",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "total_system_qty",
+   "fieldtype": "Float",
+   "label": "Total System Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_counted_qty",
+   "fieldtype": "Float",
+   "label": "Total Counted Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_difference_qty",
+   "fieldtype": "Float",
+   "label": "Total Difference Qty",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_difference_value",
+   "fieldtype": "Currency",
+   "label": "Difference Value (MRP)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_cash",
+   "fieldtype": "Section Break",
+   "label": "Cash"
+  },
+  {
+   "fieldname": "include_cash",
+   "fieldtype": "Check",
+   "label": "Count Cash Too",
+   "default": "1",
+   "description": "Untick to correct only the stock. When ticked, the counted cash becomes the opening cash of this day's Day Close."
+  },
+  {
+   "fieldname": "system_cash",
+   "fieldtype": "Currency",
+   "label": "System Cash",
+   "read_only": 1,
+   "depends_on": "include_cash",
+   "description": "Cash in the drawer as per the system at the start of this day"
+  },
+  {
+   "fieldname": "counted_cash",
+   "fieldtype": "Currency",
+   "label": "Counted Cash",
+   "depends_on": "include_cash",
+   "mandatory_depends_on": "include_cash"
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cash_difference",
+   "fieldtype": "Currency",
+   "label": "Cash Difference",
+   "read_only": 1,
+   "depends_on": "include_cash"
+  },
+  {
+   "fieldname": "sb_more",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Reason / Remarks",
+   "description": "Needed when stock or cash differs from the system"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "options": "Franchise Reconciliation",
+   "read_only": 1,
+   "no_copy": 1,
+   "print_hide": 1
+  }
+ ],
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-11-25 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Franchise POS",
+ "name": "Franchise Reconciliation",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "report": 1,
+   "share": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  }
+ ],
+ "search_fields": "franchise_code,franchise_name,purpose",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "franchise_code",
+ "track_changes": 1
+}

@@ -9,6 +9,7 @@ from dairy.franchise_pos.stock import (
 	day_sales,
 	last_closed_date,
 	need_pos_franchise,
+	opening_cash,
 	pending_close_date,
 	pending_receipts,
 	remove_ledger_rows,
@@ -79,15 +80,10 @@ class FranchiseDayClose(Document):
 		self.update(day_sales(self.franchise, self.posting_date))
 
 	def set_cash(self):
-		"""Cash in the drawer: yesterday's cash left + today's cash sales = expected. The franchise counts the
+		"""Cash in the drawer: yesterday's cash left (or a recount of today) + today's cash sales = expected. The franchise counts the
 		cash, says what it took out (bank deposit / owner), and the rest is tomorrow's opening cash."""
-		prev = frappe.db.sql(
-			"""select cash_in_drawer from `tabFranchise Day Close`
-			where franchise = %s and docstatus = 1 and posting_date < %s and name != %s
-			order by posting_date desc limit 1""",
-			(self.franchise, self.posting_date, self.name or ""),
-		)
-		self.opening_cash = flt(prev[0][0]) if prev else 0
+		# yesterday's cash left, or the cash counted by a Franchise Reconciliation of this day
+		self.opening_cash = opening_cash(self.franchise, self.posting_date, exclude=self.name)
 		self.expected_cash = flt(self.opening_cash + flt(self.cash_sales), 2)
 		if self.auto_closed:
 			# nobody counted: take the book figure, take nothing out
