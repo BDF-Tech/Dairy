@@ -1,6 +1,27 @@
+// Toggle Trip Type vs Tanker Direction based on Gate Pass Type.
+// Done in code so it never depends on cached doctype meta / mandatory_depends_on.
+function apply_tanker_logic(frm) {
+    const is_tanker = frm.doc.gate_pass_type === 'Tanker';
+    frm.toggle_display('trip_type', !is_tanker);
+    frm.toggle_reqd('trip_type', !is_tanker);
+    frm.toggle_display('tanker_direction', is_tanker);
+    frm.toggle_reqd('tanker_direction', is_tanker);
+}
+
 frappe.ui.form.on('Material Gate Pass', {
 
+    setup: function(frm) {
+        frm.set_query('vehicle_number', function() {
+            if (frm.doc.gate_pass_type === 'Tanker') {
+                return { filters: { custom_type: 'Tanker' } };
+            }
+            return {};
+        });
+    },
+
     refresh: function(frm) {
+        apply_tanker_logic(frm);
+
         if (frm.doc.docstatus !== 1) return;
 
         const status = frm.doc.status;
@@ -36,6 +57,14 @@ frappe.ui.form.on('Material Gate Pass', {
         frm.set_value('from_location', '');
         frm.set_value('to_location', '');
         frm.set_value('to_warehouse', '');
+        // clear vehicle so a previously chosen non-tanker vehicle can't survive the filter change
+        frm.set_value('vehicle_number', '');
+        if (frm.doc.gate_pass_type === 'Tanker') {
+            frm.set_value('trip_type', '');
+        } else {
+            frm.set_value('tanker_direction', '');
+        }
+        apply_tanker_logic(frm);
     },
 
     trip_type: function(frm) {
@@ -50,6 +79,7 @@ frappe.ui.form.on('Material Gate Pass', {
     },
 
     onload: function(frm) {
+        apply_tanker_logic(frm);
         if (frm.is_new()) {
             if (!frm.doc.company) {
                 frm.set_value('company', frappe.defaults.get_default('company'));
