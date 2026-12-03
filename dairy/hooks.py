@@ -201,6 +201,9 @@ doc_events = {
                     #    "dairy.milk_entry.custom_sales_invoice.calculate_crate"
                        ],
         # "after_insert": "dairy.milk_entry.custom_sales_invoice.calculate_crate"
+        # Franchise POS: an invoice to a POS franchise is that franchise's stock received (own ledger, no BDF stock/GL)
+        "on_submit": "dairy.franchise_pos.stock.on_sales_invoice_submit",
+        "on_cancel": "dairy.franchise_pos.stock.on_sales_invoice_cancel",
     },
     "Stock Entry":{
         "before_validate": "dairy.milk_entry.custom_stock_entry.clear_inherited_transit_links",
@@ -276,9 +279,14 @@ scheduler_events = {
 	# ],
 	"hourly": [
 		"dairy.dairy.doctype.crate_delivery.crate_delivery.clear_expired_otps",
+		# Franchise POS: take in deliveries not confirmed in time, then close days left open too long
+		"dairy.franchise_pos.stock.run_hourly",
 	],
 	"daily_long": [
 		"dairy.milk_entry.doctype.dairy_settings.dairy_settings.purchase_invoice",
+	],
+	"daily": [
+		"dairy.customer_service.doctype.customer_complaint.customer_complaint.escalate_overdue",
 	],
 # # 	"weekly": [
 # # 		"dairy.tasks.weekly"

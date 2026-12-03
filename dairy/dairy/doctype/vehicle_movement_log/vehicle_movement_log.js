@@ -521,7 +521,8 @@ frappe.ui.form.on("Vehicle Movement Log", {
     refresh(frm) {
 
         const state = frm.doc.workflow_state;
-        const on_route = ["Submitted", "Vehicle Returned"].includes(state);
+        // after the vehicle is out (and once the trip is Completed) driver / vehicle stay locked
+        const on_route = ["Submitted", "Vehicle Returned", "Completed"].includes(state);
         const can_change = !frm.is_new() && frm.perm[0]?.write &&
             ["Route Planning", "Dispatch Loading", "Gate Check", "Submitted"].includes(state);
 

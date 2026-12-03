@@ -8,6 +8,7 @@
   "naming_series",
   "gate_pass_type",
   "trip_type",
+  "tanker_direction",
   "date",
   "time",
   "col_break_1",
@@ -27,6 +28,13 @@
   "driver_name",
   "col_break_3",
   "seal_number",
+  "tanker_checklist_section",
+  "cip",
+  "cleaning",
+  "documents",
+  "checklist_col_break",
+  "jack",
+  "stepney",
   "items_section",
   "items",
   "people_section",
@@ -60,7 +68,7 @@
    "fieldname": "gate_pass_type",
    "fieldtype": "Select",
    "label": "Gate Pass Type",
-   "options": "\nInward\nTransfer",
+   "options": "\nInward\nTransfer\nTanker",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -69,9 +77,19 @@
    "fieldtype": "Select",
    "label": "Trip Type",
    "options": "\nOne Way\nReturn Trip",
-   "reqd": 1,
+   "depends_on": "eval:doc.gate_pass_type!='Tanker'",
+   "mandatory_depends_on": "eval:doc.gate_pass_type!='Tanker'",
    "in_list_view": 1,
    "description": "One Way = vehicle goes and does not return with material. Return Trip = vehicle goes and comes back with material."
+  },
+  {
+   "fieldname": "tanker_direction",
+   "fieldtype": "Select",
+   "label": "Tanker Direction",
+   "options": "\nTanker Out\nTanker In",
+   "depends_on": "eval:doc.gate_pass_type=='Tanker'",
+   "mandatory_depends_on": "eval:doc.gate_pass_type=='Tanker'",
+   "in_list_view": 1
   },
   {
    "default": "Today",
@@ -96,7 +114,8 @@
    "label": "Status",
    "options": "Draft\nChecked Out\nIn Transit\nReturned\nCompleted\nRejected",
    "default": "Draft",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "allow_on_submit": 1
   },
   {
    "fieldname": "company",
@@ -173,8 +192,9 @@
   },
   {
    "fieldname": "vehicle_number",
-   "fieldtype": "Data",
+   "fieldtype": "Link",
    "label": "Vehicle Number",
+   "options": "Vehicle",
    "in_list_view": 1
   },
   {
@@ -190,6 +210,46 @@
    "fieldname": "seal_number",
    "fieldtype": "Data",
    "label": "Seal Number"
+  },
+  {
+   "fieldname": "tanker_checklist_section",
+   "fieldtype": "Section Break",
+   "label": "Tanker Checklist",
+   "depends_on": "eval:doc.gate_pass_type=='Tanker'"
+  },
+  {
+   "fieldname": "cip",
+   "fieldtype": "Check",
+   "label": "CIP",
+   "default": "0"
+  },
+  {
+   "fieldname": "cleaning",
+   "fieldtype": "Check",
+   "label": "Cleaning",
+   "default": "0"
+  },
+  {
+   "fieldname": "documents",
+   "fieldtype": "Check",
+   "label": "Documents",
+   "default": "0"
+  },
+  {
+   "fieldname": "checklist_col_break",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "jack",
+   "fieldtype": "Check",
+   "label": "Jack",
+   "default": "0"
+  },
+  {
+   "fieldname": "stepney",
+   "fieldtype": "Check",
+   "label": "Stepney",
+   "default": "0"
   },
   {
    "fieldname": "items_section",
@@ -260,13 +320,15 @@
    "fieldtype": "Link",
    "label": "Security Guard (Return)",
    "options": "Employee",
-   "depends_on": "eval:doc.trip_type=='Return Trip'"
+   "depends_on": "eval:doc.trip_type=='Return Trip'",
+   "allow_on_submit": 1
   },
   {
    "fieldname": "return_checked_in_time",
    "fieldtype": "Datetime",
    "label": "Returned At",
-   "depends_on": "eval:doc.trip_type=='Return Trip'"
+   "depends_on": "eval:doc.trip_type=='Return Trip'",
+   "allow_on_submit": 1
   },
   {
    "fieldname": "col_break_5",
@@ -290,7 +352,8 @@
    "fieldname": "return_remarks",
    "fieldtype": "Small Text",
    "label": "Return Remarks",
-   "depends_on": "eval:doc.trip_type=='Return Trip'"
+   "depends_on": "eval:doc.trip_type=='Return Trip'",
+   "allow_on_submit": 1
   },
   {
    "fieldname": "notes_section",
@@ -314,7 +377,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-06-29 00:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "dairy",
  "name": "Material Gate Pass",
@@ -351,6 +414,19 @@
    "write": 1,
    "report": 1,
    "role": "Stock User"
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Security Read Only"
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Security Entry",
+   "submit": 1,
+   "write": 1
   }
  ],
  "search_fields": "gate_pass_type,trip_type,supplier_name,vehicle_number,status",
