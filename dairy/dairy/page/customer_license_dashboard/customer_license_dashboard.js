@@ -1,7 +1,7 @@
 frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
 		parent: wrapper,
-		title: __('Customer License Dashboard'),
+		title: __('License & Agreement Dashboard'),
 		single_column: true,
 	});
 
@@ -9,10 +9,10 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 
 	// Status -> Frappe indicator colour + section copy. Order = display order.
 	const STATUS = {
-		'Expired':       { color: 'red',    title: __('Expired'),                    hint: __('Licence has lapsed — renew immediately') },
+		'Expired':       { color: 'red',    title: __('Expired'),                    hint: __('Has lapsed — renew immediately') },
 		'Expiring Soon': { color: 'yellow', title: __('Expiring in next 3 months'),  hint: __('Start the renewal process') },
 		'Valid':         { color: 'green',  title: __('Valid'),                      hint: __('More than 3 months remaining') },
-		'Not Set':       { color: 'gray',   title: __('Validity not set'),           hint: __('Licence number recorded without a validity date') },
+		'Not Set':       { color: 'gray',   title: __('Validity not set'),           hint: __('Number recorded without an expiry date') },
 	};
 	const ORDER = Object.keys(STATUS);
 	const esc = frappe.utils.escape_html;
@@ -94,25 +94,47 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 	// ---------------------------------------------------------------
 	// Standard page filter bar
 	// ---------------------------------------------------------------
+	// "Show" picks the source; other filters only offer what fits that source.
+	const SOURCES = {
+		'Customer':            'Customer',
+		'Vehicle':             'Vehicle',
+		'License & Agreement': 'License and Agreement',
+	};
 	const f = {
-		search: page.add_field({ fieldname: 'search', label: __('Search customer / licence no'), fieldtype: 'Data', change: () => render() }),
+		source: page.add_field({ fieldname: 'source', label: __('Show'), fieldtype: 'Select', options: ['', ...Object.keys(SOURCES)].join('\n'), change: () => on_source_change() }),
+		search: page.add_field({ fieldname: 'search', label: __('Search name / number'), fieldtype: 'Data', change: () => render() }),
 		status: page.add_field({ fieldname: 'status', label: __('Status'), fieldtype: 'Select', options: ['', ...ORDER].join('\n'), change: () => render() }),
+		category: page.add_field({ fieldname: 'category', label: __('Category'), fieldtype: 'Select', options: '', change: () => render() }),
+		doc_type: page.add_field({ fieldname: 'doc_type', label: __('Type'), fieldtype: 'Select', options: '', change: () => render() }),
 		group: page.add_field({
 			fieldname: 'customer_group', label: __('Customer Group'), fieldtype: 'MultiSelectList',
 			get_data: (txt) => frappe.db.get_link_options('Customer Group', txt),
 			change: () => render(),
 		}),
 		route: page.add_field({ fieldname: 'route', label: __('Route'), fieldtype: 'Link', options: 'Route Master', change: () => render() }),
-		unlicensed: page.add_field({ fieldname: 'include_unlicensed', label: __('Include without licence'), fieldtype: 'Check', change: () => load() }),
-		disabled: page.add_field({ fieldname: 'include_disabled', label: __('Include disabled'), fieldtype: 'Check', change: () => load() }),
+		unlicensed: page.add_field({ fieldname: 'include_unlicensed', label: __('Include without number/date'), fieldtype: 'Check', change: () => load() }),
+		disabled: page.add_field({ fieldname: 'include_disabled', label: __('Include disabled / not in use'), fieldtype: 'Check', change: () => load() }),
 	};
+	f.source.$input.find('option[value=""]').text(__('All'));
 	f.search.$input.on('input', frappe.utils.debounce(() => render(), 250));
 
 	let VIEW = 'card';
 	try { VIEW = localStorage.getItem('cld-view') || 'card'; } catch (e) { /* storage blocked */ }
 
 	page.set_primary_action(__('Refresh'), () => load(), 'refresh');
+	page.set_secondary_action(__('New License / Agreement'), () => frappe.new_doc('License and Agreement'), 'add');
+	page.add_menu_item(__('License and Agreement List'), () => frappe.set_route('List', 'License and Agreement'));
+	page.add_menu_item(__('License Types'), () => frappe.set_route('List', 'License Type'));
 	page.add_menu_item(__('Customer List'), () => frappe.set_route('List', 'Customer'));
+	page.add_menu_item(__('Vehicle List'), () => frappe.set_route('List', 'Vehicle'));
+
+	// Keep a Select's current value if it still exists in the new option list.
+	function set_options(field, values) {
+		const cur = field.get_value();
+		field.df.options = ['', ...values].join('\n');
+		field.refresh();
+		field.set_value(values.includes(cur) ? cur : '');
+	}
 
 	// ---------------------------------------------------------------
 	// Layout
@@ -146,6 +168,7 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 			},
 			callback: (r) => {
 				DATA = r.message || { rows: [] };
+				refresh_dependent_filters();
 				$body.find('.cld-asof').html(
 					`${__('As of')} <b>${frappe.datetime.str_to_user(DATA.today)}</b> &middot; ` +
 					`${__('Expiring window until')} <b>${frappe.datetime.str_to_user(DATA.cutoff)}</b>`
@@ -155,17 +178,52 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 		});
 	}
 
+	function source_rows() {
+		const src = SOURCES[f.source.get_value()];
+		return (DATA.rows || []).filter((r) => !src || r.ref_doctype === src);
+	}
+
+	// Type / Category options follow the chosen source; Customer Group and
+	// Route only make sense for customers, Category only for the register.
+	function refresh_dependent_filters() {
+		const src = f.source.get_value();
+		const rows = source_rows();
+		const uniq = (key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
+		set_options(f.doc_type, uniq('doc_type'));
+		set_options(f.category, uniq('category'));
+
+		const is_cust = src === 'Customer';
+		const is_reg = src === 'License & Agreement';
+		f.group.$wrapper.toggle(is_cust);
+		f.route.$wrapper.toggle(is_cust);
+		f.category.$wrapper.toggle(is_reg);
+		f.doc_type.$wrapper.toggle(src !== 'Customer');  // customers have one type only
+		if (!is_cust) { f.group.set_value([]); f.route.set_value(''); }
+		if (!is_reg) f.category.set_value('');
+		if (src === 'Customer') f.doc_type.set_value('');
+		f.unlicensed.$wrapper.toggle(!is_reg);
+	}
+
+	function on_source_change() {
+		refresh_dependent_filters();
+		render();
+	}
+
 	// Search / group / route narrow the set; KPIs count this set so they
 	// always agree with the filters. Status is applied on top of it.
 	function base_rows() {
 		const q = (f.search.get_value() || '').toLowerCase().trim();
 		const groups = f.group.get_value() || [];
 		const route = f.route.get_value();
-		return (DATA.rows || []).filter((r) => {
+		const cat = f.category.get_value();
+		const typ = f.doc_type.get_value();
+		return source_rows().filter((r) => {
+			if (cat && r.category !== cat) return false;
+			if (typ && r.doc_type !== typ) return false;
 			if (groups.length && !groups.includes(r.customer_group)) return false;
 			if (route && r.route !== route) return false;
 			if (!q) return true;
-			return `${r.customer} ${r.customer_name || ''} ${r.food_license_number || ''}`.toLowerCase().includes(q);
+			return `${r.ref_name} ${r.title || ''} ${r.subtitle || ''} ${r.number || ''} ${r.doc_type || ''}`.toLowerCase().includes(q);
 		});
 	}
 
@@ -177,7 +235,7 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 		$body.find('.cld-view .btn').removeClass('active btn-primary').addClass('btn-default')
 			.filter(`[data-view="${VIEW}"]`).addClass('active');
 		if (!shown.length) {
-			$body.find('.cld-content').html(empty_state(__('No customers match these filters'), __('Try clearing a filter or include customers without a licence.')));
+			$body.find('.cld-content').html(empty_state(__('Nothing matches these filters'), __('Try clearing a filter or include records without a number/date.')));
 			return;
 		}
 		$body.find('.cld-content').html(VIEW === 'list' ? list_html(shown) : sections_html(shown));
@@ -193,7 +251,7 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 		const active = f.status.get_value() || '';
 		const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
 
-		const cards = [{ key: '', color: 'blue', label: __('Total Customers'), n: total, sub: f.unlicensed.get_value() ? __('incl. without licence') : __('with licence on record') }]
+		const cards = [{ key: '', color: 'blue', label: __('Total Documents'), n: total, sub: f.unlicensed.get_value() ? __('incl. without number/date') : __('with number or date on record') }]
 			.concat(ORDER.map((s) => ({ key: s, color: STATUS[s].color, label: s === 'Expiring Soon' ? __('Expiring ≤ 3 Months') : __(s), n: counts[s] || 0, sub: `${pct(counts[s] || 0)}% ${__('of total')}` })));
 
 		$body.find('.cld-kpis').html(cards.map((c) => `
@@ -227,21 +285,24 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 
 	function card_html(r) {
 		const meta = STATUS[r.status];
+		const extra = (r.extra || []).slice(0, 2).map(([k, v]) =>
+			`<div class="cld-field"><div class="k">${__(k)}</div><div class="v">${esc(v || '—')}</div></div>`).join('');
 		return `
-			<div class="cld-card cld-t-${meta.color}" data-customer="${esc(r.customer)}">
+			<div class="cld-card cld-t-${meta.color}" data-doctype="${esc(r.ref_doctype)}" data-name="${esc(r.ref_name)}">
 				<div class="cld-card-body">
 					<div class="cld-card-head">
 						<div style="min-width:0">
-							<div class="cld-name">${esc(r.customer_name || r.customer)}</div>
-							<div class="cld-sub">${esc(r.customer)}${r.disabled ? ` &middot; ${__('Disabled')}` : ''}</div>
+							<div class="cld-name">${esc(r.title || r.ref_name)}</div>
+							<div class="cld-sub">${esc(r.subtitle || '')}${r.disabled ? ` &middot; ${__('Disabled')}` : ''}</div>
 						</div>
 						<span class="indicator-pill ${meta.color}">${__(r.status)}</span>
 					</div>
 					<div class="cld-fields">
-						<div class="cld-field"><div class="k">${__('FSSAI Licence No')}</div><div class="v">${r.food_license_number ? esc(r.food_license_number) : '—'}${dup_flag(r)}</div></div>
-						<div class="cld-field"><div class="k">${__('Valid Till')}</div><div class="v">${r.food_license_validity ? frappe.datetime.str_to_user(r.food_license_validity) : '—'}</div></div>
-						<div class="cld-field"><div class="k">${__('Customer Group')}</div><div class="v">${esc(r.customer_group || '—')}</div></div>
-						<div class="cld-field"><div class="k">${__('Route')}</div><div class="v">${esc(r.route || '—')}</div></div>
+						<div class="cld-field"><div class="k">${__('Category')}</div><div class="v">${esc(r.category || '—')}</div></div>
+						<div class="cld-field"><div class="k">${__('Type')}</div><div class="v">${esc(r.doc_type || '—')}</div></div>
+						<div class="cld-field"><div class="k">${__('Number')}</div><div class="v">${r.number ? esc(r.number) : '—'}${dup_flag(r)}</div></div>
+						<div class="cld-field"><div class="k">${__('Valid Till')}</div><div class="v">${r.expiry_date ? frappe.datetime.str_to_user(r.expiry_date) : '—'}</div></div>
+						${extra}
 					</div>
 				</div>
 				<div class="cld-card-foot">
@@ -256,29 +317,35 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 	// ---------------------------------------------------------------
 	function list_html(rows) {
 		const sorted = rows.slice().sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
+		const d = (v) => (v ? frappe.datetime.str_to_user(v) : '—');
 		return `
 			<div class="cld-table-wrap">
 				<table class="cld-table">
 					<thead><tr>
-						<th>${__('Customer')}</th>
-						<th>${__('FSSAI Licence No')}</th>
+						<th>${__('Name')}</th>
+						<th>${__('Category')}</th>
+						<th>${__('Type')}</th>
+						<th>${__('Number')}</th>
+						<th>${__('Start Date')}</th>
 						<th>${__('Valid Till')}</th>
 						<th class="num">${__('Days')}</th>
 						<th>${__('Status')}</th>
-						<th>${__('Customer Group')}</th>
-						<th>${__('Route')}</th>
+						<th>${__('Details')}</th>
 					</tr></thead>
 					<tbody>${sorted.map((r) => {
 						const meta = STATUS[r.status];
 						const days = r.days_left === null || r.days_left === undefined ? '—' : r.days_left;
-						return `<tr class="cld-t-${meta.color}" data-customer="${esc(r.customer)}">
-							<td class="first"><div style="font-weight:var(--weight-medium,500)">${esc(r.customer_name || r.customer)}</div><div class="cld-sub">${esc(r.customer)}</div></td>
-							<td>${r.food_license_number ? esc(r.food_license_number) : '—'}${dup_flag(r)}</td>
-							<td>${r.food_license_validity ? frappe.datetime.str_to_user(r.food_license_validity) : '—'}</td>
+						const details = (r.extra || []).filter(([, v]) => v).map(([, v]) => esc(v)).join(' &middot; ') || '—';
+						return `<tr class="cld-t-${meta.color}" data-doctype="${esc(r.ref_doctype)}" data-name="${esc(r.ref_name)}">
+							<td class="first"><div style="font-weight:var(--weight-medium,500)">${esc(r.title || r.ref_name)}</div><div class="cld-sub">${esc(r.subtitle || '')}</div></td>
+							<td>${esc(r.category || '—')}</td>
+							<td>${esc(r.doc_type || '—')}</td>
+							<td>${r.number ? esc(r.number) : '—'}${dup_flag(r)}</td>
+							<td>${d(r.start_date)}</td>
+							<td>${d(r.expiry_date)}</td>
 							<td class="num"><span class="cld-days">${days}</span></td>
 							<td><span class="indicator-pill ${meta.color}">${__(r.status)}</span></td>
-							<td>${esc(r.customer_group || '—')}</td>
-							<td>${esc(r.route || '—')}</td>
+							<td>${details}</td>
 						</tr>`;
 					}).join('')}</tbody>
 				</table>
@@ -290,7 +357,7 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 	// ---------------------------------------------------------------
 	function days_text(r) {
 		const d = r.days_left;
-		if (d === null || d === undefined) return __('No validity date');
+		if (d === null || d === undefined) return __('No expiry date');
 		if (d < 0) return __('Expired {0} days ago', [-d]);
 		if (d === 0) return __('Expires today');
 		return __('{0} days remaining', [d]);
@@ -312,7 +379,7 @@ frappe.pages['customer-license-dashboard'].on_page_load = function (wrapper) {
 		f.status.set_value(f.status.get_value() === s ? '' : s);  // click again to clear
 	});
 	$body.on('click', '.cld-card, table.cld-table tbody tr', function () {
-		frappe.set_route('Form', 'Customer', $(this).data('customer'));
+		frappe.set_route('Form', $(this).data('doctype'), String($(this).data('name')));
 	});
 	$body.on('click', '.cld-view .btn', function () {
 		VIEW = $(this).data('view');
