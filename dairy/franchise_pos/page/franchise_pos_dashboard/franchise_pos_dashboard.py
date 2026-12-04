@@ -164,6 +164,23 @@ def get_data(from_date=None, to_date=None, franchise=None):
 		f"""select posting_date, sum({sign} * grand_total) amount, sum(if(is_return, 0, 1)) bills
 		from `tab{SALE}` where docstatus = 1 and posting_date between %(from_date)s and %(to_date)s {cond(SALE)}
 		group by posting_date order by posting_date""", args, as_dict=True)
+	own_by_day = dict(frappe.db.sql(
+		f"""select `tab{SALE}`.posting_date, sum(if(`tab{SALE}`.is_return, -1, 1) * ifnull(i.net_amount, i.amount))
+		from `tabFranchise Sale Item` i join `tab{SALE}` on `tab{SALE}`.name = i.parent
+		where `tab{SALE}`.docstatus = 1 and `tab{SALE}`.posting_date between %(from_date)s and %(to_date)s
+			and i.item_doctype = 'Franchise Item' {cond(SALE)}
+		group by `tab{SALE}`.posting_date""", args))
+	for t in trend:
+		t.own = flt(own_by_day.get(t.posting_date), 2)
+		t.bdf = flt(flt(t.amount) - t.own, 2)
+
+	# ---- the same length of time just before, to show the change
+	days = (to_date - from_date).days + 1
+	prev = dict(args, from_date=add_days(from_date, -days), to_date=add_days(from_date, -1))
+	prev_sales, prev_bills = frappe.db.sql(
+		f"""select ifnull(sum({sign} * grand_total), 0), ifnull(sum(if(is_return, 0, 1)), 0)
+		from `tab{SALE}` where docstatus = 1 and posting_date between %(from_date)s and %(to_date)s {cond(SALE)}""",
+		prev)[0]
 	items = frappe.db.sql(
 		f"""select i.item_code, max(i.item_name) item_name, max(i.uom) uom, max(i.item_doctype) item_doctype,
 			sum({sign} * i.qty) qty, sum({sign} * ifnull(i.net_amount, i.amount)) amount
@@ -191,10 +208,11 @@ def get_data(from_date=None, to_date=None, franchise=None):
 			"bought": sum(r["bought"] for r in rows),
 			"stock_value": sum(r["stock_value"] for r in rows),
 			"wastage_value": sum(r["wastage_value"] for r in rows),
-			"franchises": len([r for r in rows]),
+			"franchises": len(rows),
 			"billed_today": billed_today,
 			"close_pending": len([r for r in rows if r["close_pending"]]),
 			"cash_short": sum(r["cash_short"] for r in rows),
+			"prev_sales": flt(prev_sales, 2), "prev_bills": int(prev_bills or 0), "days": days,
 			"deliveries_waiting": sum(r["deliveries_waiting"] for r in rows),
 			"delivery_loss": sum(r["delivery_loss"] for r in rows),
 		},

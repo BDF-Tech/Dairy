@@ -137,6 +137,9 @@ class FranchiseReconciliation(Document):
 				"""select distinct ip.item_code from `tabItem Price` ip join `tabItem` i on i.name = ip.item_code
 				where ip.price_list = %s and ip.selling = 1 and i.is_stock_item = 1 and i.disabled = 0""",
 				get_settings().mrp_price_list))
+		# the shop's own items in use, even at zero stock, so they can be counted too
+		codes |= set(frappe.get_all("Franchise Item", filters={"franchise": self.franchise, "disabled": 0,
+					 "merged_into": ["is", "not set"]}, pluck="name"))
 		entered = {d.item_code: d.counted_qty for d in self.items}
 		names = item_info(list(codes))
 		mrp = get_mrp(list(codes), self.posting_date) if codes and get_settings().mrp_price_list else {}

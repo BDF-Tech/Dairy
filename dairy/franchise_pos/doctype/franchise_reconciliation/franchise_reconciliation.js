@@ -1,7 +1,12 @@
 frappe.ui.form.on("Franchise Reconciliation", {
 	setup(frm) {
 		frm.set_query("franchise", () => ({ filters: { custom_franchise_pos: 1, disabled: 0 } }));
-		frm.set_query("item_code", "items", () => ({ filters: { is_stock_item: 1, disabled: 0 } }));
+		frm.set_query("item_code", "items", (doc, cdt, cdn) => {
+			const row = locals[cdt][cdn];
+			return row.item_doctype === "Franchise Item"
+				? { filters: { franchise: doc.franchise, disabled: 0 } }
+				: { filters: { is_stock_item: 1, disabled: 0 } };
+		});
 	},
 	get_stock(frm) {
 		if (!frm.doc.franchise || !frm.doc.posting_date) {

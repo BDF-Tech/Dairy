@@ -12,6 +12,7 @@
   "uom",
   "mrp",
   "barcode",
+  "opening_qty",
   "disabled",
   "merged_into"
  ],
@@ -74,6 +75,15 @@
    "label": "Barcode"
   },
   {
+   "fieldname": "opening_qty",
+   "fieldtype": "Float",
+   "label": "Opening Stock",
+   "set_only_once": 1,
+   "no_copy": 1,
+   "non_negative": 1,
+   "description": "Only when the item is first added (import or new). Goes into the shop's stock on its first open day. Later changes: Franchise Reconciliation."
+  },
+  {
    "fieldname": "disabled",
    "fieldtype": "Check",
    "label": "Disabled"
@@ -89,7 +99,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-04 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Item",
@@ -117,5 +127,6 @@
  "show_title_field_in_link": 1,
  "search_fields": "item_name,franchise_code,barcode",
  "track_changes": 1,
- "description": "Items a franchise buys from its own suppliers (bread, cold drinks...). Its own MRP; sales kept apart from BDF items."
+ "description": "Items a franchise buys from its own suppliers (bread, cold drinks...). Its own MRP; sales kept apart from BDF items.",
+ "allow_import": 1
 }
