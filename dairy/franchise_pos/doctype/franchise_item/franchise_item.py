@@ -10,6 +10,7 @@ from dairy.franchise_pos.stock import (
 	add_ledger_rows,
 	get_balances,
 	need_pos_franchise,
+	qty_allowed,
 	receipt_stock_date,
 )
 
@@ -38,10 +39,29 @@ class FranchiseItem(Document):
 		if other:
 			frappe.throw(_("{0} is already in your items ({1}).").format(frappe.bold(other.item_name), other.name),
 						title=_("Item already there"))
+		if self.is_new() and flt(self.opening_qty):
+			# opening stock puts stock in the shop's book without a bill or receipt: same people as a recount
+			_check_merge_access(_("Only staff who can make a Franchise Reconciliation can enter opening stock."))
+			if flt(self.opening_qty) < 0:
+				frappe.throw(_("Opening stock cannot be less than zero."))
+			if not qty_allowed(self.uom, self.opening_qty):
+				frappe.throw(_("{0} is counted in whole {1}.").format(self.item_name, self.uom))
 		if self.barcode and frappe.db.get_value(
 			OWN_ITEM, {"franchise": self.franchise, "barcode": self.barcode, "name": ["!=", self.name or ""]}
 		):
 			frappe.throw(_("Another item already has barcode {0}.").format(self.barcode))
+
+
+	def after_insert(self):
+		qty = flt(self.opening_qty, 3)
+		if qty:
+			# a recount row on the first open day: folded into that day's opening, so the Day Close stays right
+			add_ledger_rows([{
+				"franchise": self.franchise, "item_code": self.name, "item_name": self.item_name, "uom": self.uom,
+				"posting_date": receipt_stock_date(self.franchise, today()), "posting_time": nowtime(), "qty": qty,
+				"entry_type": "Stock Reconciliation", "voucher_type": OWN_ITEM, "voucher_no": self.name,
+				"remarks": _("Opening stock"),
+			}])
 
 
 # ---------------------------------------------------------------- name matching
@@ -117,10 +137,12 @@ def similar_groups(franchise=None):
 
 # ---------------------------------------------------------------- merge (desk, BDF staff)
 
-def _check_merge_access():
-	# merging moves a shop's stock outside its own billing, like a recount: same people as Franchise Reconciliation
+def _check_merge_access(message=None):
+	# merging / opening stock change a shop's stock outside its own billing, like a recount:
+	# same people as Franchise Reconciliation
 	if not frappe.has_permission("Franchise Reconciliation", "create"):
-		frappe.throw(_("Only staff who can make a Franchise Reconciliation can merge items."), frappe.PermissionError)
+		frappe.throw(message or _("Only staff who can make a Franchise Reconciliation can merge items."),
+					 frappe.PermissionError)
 
 
 @frappe.whitelist()
