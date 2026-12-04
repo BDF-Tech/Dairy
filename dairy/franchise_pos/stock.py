@@ -3,6 +3,7 @@
 Nothing here touches BDF's Stock Ledger or accounts. A franchise's stock is just the sum of the
 rows in `Franchise Stock Ledger`:
 
+	+ Received from Supplier (Franchise Item Receipt: the franchise's own items, e.g. bread, from its own supplier)
 	+ Received from BDF   (Franchise Stock Receipt: the franchise confirms the BDF delivery, short/damaged left out;
 	                       or the BDF Sales Invoice itself when "Franchise must confirm delivery" is off)
 	- Returned to BDF     (BDF credit note / return invoice)
@@ -22,6 +23,10 @@ SETTINGS = "Franchise POS Settings"
 RECEIPT = "Franchise Stock Receipt"
 RECON = "Franchise Reconciliation"
 RECOUNT_TYPES = ("Opening Stock", "Stock Reconciliation")
+RECEIVED_TYPES = ("Received from BDF", "Received from Supplier")
+# The franchise's own items (bought from its own supplier) live in "Franchise Item", BDF items in "Item".
+# Every POS row keeps the code in item_code (a Dynamic Link) and the doctype in item_doctype.
+OWN_ITEM = "Franchise Item"
 
 
 def is_pos_franchise(customer):
@@ -38,6 +43,60 @@ def get_settings():
 	return frappe.get_cached_doc(SETTINGS)
 
 
+def own_codes(codes):
+	"""The codes in `codes` that are the franchise's own items."""
+	codes = [c for c in set(codes or []) if c]
+	return set(frappe.get_all(OWN_ITEM, filters={"name": ["in", codes]}, pluck="name")) if codes else set()
+
+
+def item_info(codes):
+	"""{code: name, uom, own, is_stock_item, disabled, franchise, mrp (own items only)} for BDF and own items."""
+	codes = [c for c in set(codes or []) if c]
+	if not codes:
+		return {}
+	out = {}
+	for i in frappe.get_all("Item", filters={"name": ["in", codes]},
+							fields=["name", "item_name", "stock_uom", "is_stock_item", "disabled", "image", "item_group"]):
+		out[i.name] = frappe._dict(item_name=i.item_name, uom=i.stock_uom, own=0, is_stock_item=i.is_stock_item,
+								   disabled=i.disabled, image=i.image, item_group=i.item_group, franchise=None)
+	for i in frappe.get_all(OWN_ITEM, filters={"name": ["in", codes]},
+							fields=["name", "item_name", "uom", "disabled", "franchise", "mrp", "barcode"]):
+		out[i.name] = frappe._dict(item_name=i.item_name, uom=i.uom, own=1, is_stock_item=1, disabled=i.disabled,
+								   franchise=i.franchise, mrp=flt(i.mrp), barcode=i.barcode, image=None,
+								   item_group=_("Own items"))
+	return out
+
+
+def set_item_doctypes(rows):
+	"""Before the links are checked: point each row's item_code at Item or Franchise Item."""
+	own = own_codes([d.item_code for d in rows or []])
+	for d in rows or []:
+		d.item_doctype = OWN_ITEM if d.item_code in own else "Item"
+
+
+def item_doctype(info):
+	return OWN_ITEM if info and info.own else "Item"
+
+
+# units an own item can be sold / received in parts of (0.5 Kg); every other unit is whole numbers only
+PART_UOMS = ("Kg", "Gram", "Litre")
+
+
+def qty_allowed(uom, qty):
+	"""Whole units only, unless the unit is a weight / volume (Kg, Gram, Litre)."""
+	return abs(flt(qty) - round(flt(qty))) < 0.0001 or uom in PART_UOMS
+
+
+def loose_items(franchise):
+	"""{item_code: kg in one stock unit} the franchise may sell by weight (Franchise POS Settings > Loose Items)."""
+	out = {}
+	for r in get_settings().get("loose_items") or []:
+		if r.item_code and (not r.franchise or r.franchise == franchise):
+			out[r.item_code] = flt(r.weight_per_unit) or flt(
+				frappe.get_cached_value("Item", r.item_code, "weight_per_unit")) or 1.0
+	return out
+
+
 # ---------------------------------------------------------------- ledger writes (system only)
 
 def add_ledger_rows(rows):
@@ -47,12 +106,13 @@ def add_ledger_rows(rows):
 	if not rows:
 		return
 	ts, user = now(), frappe.session.user
+	own = own_codes([r["item_code"] for r in rows])
 	fields = ["name", "creation", "modified", "owner", "modified_by", "docstatus", "franchise", "franchise_code", "item_code",
-			"item_name",
+			"item_doctype", "item_name",
 			"uom", "posting_date", "posting_time", "qty", "entry_type", "voucher_type", "voucher_no", "remarks"]
 	values = [
 		(frappe.generate_hash(length=12), ts, ts, user, user, 0, r["franchise"], r["franchise"], r["item_code"],
-		r.get("item_name"),
+		OWN_ITEM if r["item_code"] in own else "Item", r.get("item_name"),
 		r.get("uom"), r["posting_date"], r.get("posting_time"), flt(r["qty"]), r["entry_type"], r["voucher_type"],
 		r["voucher_no"], r.get("remarks"))
 		for r in rows
@@ -138,10 +198,15 @@ def get_balances(franchise, upto_date=None, items=None):
 
 
 def get_mrp(item_codes, on_date=None):
-	"""{item_code: MRP per stock unit} from the MRP price list in Franchise POS Settings."""
-	item_codes = tuple(set(item_codes or []))
+	"""{item_code: MRP per stock unit} from the MRP price list in Franchise POS Settings.
+	A franchise's own item has its own MRP, set by the franchise on the Franchise Item."""
+	item_codes = tuple(set(c for c in (item_codes or []) if c))
 	if not item_codes:
 		return {}
+	own = dict(frappe.get_all(OWN_ITEM, filters={"name": ["in", item_codes]}, fields=["name", "mrp"], as_list=True))
+	item_codes = tuple(c for c in item_codes if c not in own)
+	if not item_codes:
+		return {c: flt(v) for c, v in own.items()}
 	price_list = get_settings().mrp_price_list
 	if not price_list:
 		frappe.throw(_("Set the MRP Price List in Franchise POS Settings."))
@@ -156,7 +221,9 @@ def get_mrp(item_codes, on_date=None):
 		order by ip.valid_from asc, ip.modified asc""",
 		{"pl": price_list, "items": item_codes, "d": on_date or today()},
 	)
-	return {r[0]: flt(r[1]) for r in rows}  # the newest valid price wins
+	out = {r[0]: flt(r[1]) for r in rows}  # the newest valid price wins
+	out.update({c: flt(v) for c, v in own.items()})
+	return out
 
 
 def last_closed_date(franchise, exclude=None):
@@ -321,14 +388,15 @@ def day_figures(franchise, posting_date):
 	rows = frappe.db.sql(
 		f"""select l.item_code, max(l.item_name) item_name, max(l.uom) uom,
 			sum(if(l.posting_date < %(d)s or l.entry_type in %(recount)s, l.qty, 0)) opening_qty,
-			sum(if(l.posting_date = %(d)s and l.entry_type = 'Received from BDF', l.qty, 0)) received_qty,
+			sum(if(l.posting_date = %(d)s and l.entry_type in %(received)s, l.qty, 0)) received_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type in ('Sale', 'Sale Return'), -l.qty, 0)) sold_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type = 'Returned to BDF', -l.qty, 0)) returned_qty
 		from `tab{LEDGER}` l
 		where l.franchise = %(f)s and l.posting_date > %(since)s and l.posting_date <= %(d)s
 			and not (l.posting_date = %(d)s and l.entry_type in ('Wastage', 'Stock Adjustment'))
 		group by l.item_code""",
-		{"f": franchise, "d": posting_date, "since": since or "1900-01-01", "recount": RECOUNT_TYPES}, as_dict=True,
+		{"f": franchise, "d": posting_date, "since": since or "1900-01-01", "recount": RECOUNT_TYPES,
+		"received": RECEIVED_TYPES}, as_dict=True,
 	)
 	moved = {r.item_code: r for r in rows}
 	for code, b in base.items():
@@ -345,7 +413,10 @@ def day_figures(franchise, posting_date):
 		r.expected_qty = flt(r.opening_qty + r.received_qty - r.sold_qty - r.returned_qty, 3)
 		if r.opening_qty or r.received_qty or r.sold_qty or r.returned_qty:
 			out.append(r)
-	out.sort(key=lambda r: r.item_name or "")
+	own = own_codes([r.item_code for r in out])
+	for r in out:
+		r.item_doctype = OWN_ITEM if r.item_code in own else "Item"
+	out.sort(key=lambda r: (r.item_doctype == OWN_ITEM, r.item_name or ""))
 	return out
 
 
@@ -377,7 +448,8 @@ def opening_cash(franchise, posting_date, exclude=None):
 
 
 def day_sales(franchise, posting_date):
-	"""Bill totals of one day, split by payment mode (returns are taken off)."""
+	"""Bill totals of one day, split by payment mode (returns are taken off), the discount given, and the net
+	sales of BDF items vs the franchise's own items (each bill's discount shared over its lines by amount)."""
 	rows = frappe.db.sql(
 		"""select payment_mode, is_return, count(*) n, sum(grand_total) amount
 		from `tabFranchise Sale` where franchise = %s and posting_date = %s and docstatus = 1
@@ -397,6 +469,18 @@ def day_sales(franchise, posting_date):
 			out.total_sales += amount
 			out[key] = out.get(key, 0) + amount
 	out.net_sales = flt(out.total_sales - out.return_amount, 2)
+	split = frappe.db.sql(
+		"""select sum(if(s.is_return, -1, 1) * ifnull(s.discount_amount, 0)) discount
+		from `tabFranchise Sale` s where s.franchise = %s and s.posting_date = %s and s.docstatus = 1""",
+		(franchise, posting_date))[0][0]
+	out.discount_amount = flt(split, 2)
+	out.bdf_sales = out.own_sales = 0.0
+	for dt, amount in frappe.db.sql(
+		"""select i.item_doctype, sum(if(s.is_return, -1, 1) * ifnull(i.net_amount, i.amount))
+		from `tabFranchise Sale Item` i join `tabFranchise Sale` s on s.name = i.parent
+		where s.franchise = %s and s.posting_date = %s and s.docstatus = 1 group by i.item_doctype""",
+		(franchise, posting_date)):
+		out["own_sales" if dt == OWN_ITEM else "bdf_sales"] += flt(amount, 2)
 	return out
 
 
@@ -466,9 +550,9 @@ def on_sales_invoice_cancel(doc, method=None):
 def get_item_info(franchise, item_code):
 	"""Desk form: MRP and stock in hand when an item is picked on a Franchise Sale."""
 	frappe.has_permission("Franchise Sale", "read", throw=True)
-	item = frappe.get_cached_value("Item", item_code, ["item_name", "stock_uom"], as_dict=True)
+	item = item_info([item_code]).get(item_code) or frappe._dict()
 	return {
-		"item_name": item.item_name, "uom": item.stock_uom,
+		"item_name": item.item_name, "uom": item.uom, "item_doctype": item_doctype(item),
 		"rate": get_mrp([item_code]).get(item_code, 0),
 		"balance": get_balances(franchise, items=[item_code]).get(item_code, 0),
 	}

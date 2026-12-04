@@ -19,7 +19,11 @@
   "cb_reorder",
   "safety_percent",
   "sb_groups",
-  "reorder_groups"
+  "reorder_groups",
+  "sb_discount",
+  "max_discount_percent",
+  "sb_loose",
+  "loose_items"
  ],
  "fields": [
   {
@@ -115,10 +119,34 @@
    "label": "Auto receive after (days)",
    "default": "1",
    "description": "A delivery not confirmed this many days after its invoice date is taken in full by the system (marked Auto Received). 0 = never (the day close still takes it in before closing)."
+  },
+  {
+   "fieldname": "sb_discount",
+   "fieldtype": "Section Break",
+   "label": "Discount on Bills"
+  },
+  {
+   "fieldname": "max_discount_percent",
+   "fieldtype": "Percent",
+   "label": "Max Discount per Bill (%)",
+   "default": "10",
+   "description": "The franchise can give a discount up to this % of the bill (with a reason). 0 = no discount."
+  },
+  {
+   "fieldname": "sb_loose",
+   "fieldtype": "Section Break",
+   "label": "Loose Sale (by weight)",
+   "description": "Only these items can be sold by weight (e.g. 500 g from a 5 kg pack). Franchise empty = all POS franchises. Every other item is sold in full units."
+  },
+  {
+   "fieldname": "loose_items",
+   "fieldtype": "Table",
+   "label": "Loose Items",
+   "options": "Franchise POS Loose Item"
   }
  ],
  "links": [],
- "modified": "2026-11-20 10:00:00.000000",
+ "modified": "2026-12-04 10:05:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise POS Settings",

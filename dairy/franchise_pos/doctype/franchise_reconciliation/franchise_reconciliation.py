@@ -4,12 +4,15 @@ from frappe.model.document import Document
 from frappe.utils import flt, getdate, nowtime, today
 
 from dairy.franchise_pos.stock import (
+	set_item_doctypes,
 	RECON,
 	_fmt,
 	add_ledger_rows,
 	get_balances,
 	get_mrp,
 	get_settings,
+	item_doctype,
+	item_info,
 	last_closed_date,
 	need_pos_franchise,
 	opening_cash,
@@ -22,6 +25,11 @@ class FranchiseReconciliation(Document):
 	"""Opening (a running shop's stock and cash on its first POS day) or a later recount.
 	The difference between the counted and the system stock goes into the Franchise Stock Ledger on the count
 	date; the counted cash becomes the opening cash of that day's Day Close. Desk only, for BDF staff."""
+
+	def _validate_links(self):
+		# BDF item or the franchise's own item: set before Frappe checks the item links (insert checks them first)
+		set_item_doctypes(self.items)
+		super()._validate_links()
 
 	def validate(self):
 		need_pos_franchise(self.franchise)
@@ -61,15 +69,14 @@ class FranchiseReconciliation(Document):
 		codes = list(seen)
 		balances = get_balances(self.franchise, upto_date=self.posting_date, items=codes) if codes else {}
 		mrp = get_mrp(codes, self.posting_date) if codes and get_settings().mrp_price_list else {}
-		info = {i.name: i for i in frappe.get_all(
-			"Item", filters={"name": ["in", codes]}, fields=["name", "item_name", "stock_uom", "is_stock_item"])} if codes else {}
+		info = item_info(codes)
 
 		keep = []
 		for d in self.items:
 			i = info.get(d.item_code)
-			if not i or not i.is_stock_item:
-				frappe.throw(_("Row {0}: {1} is not a stock item.").format(d.idx, d.item_code))
-			d.item_name, d.uom = i.item_name, i.stock_uom
+			if not i or not i.is_stock_item or (i.own and i.franchise != self.franchise):
+				frappe.throw(_("Row {0}: {1} is not a stock item of this franchise.").format(d.idx, d.item_code))
+			d.item_name, d.uom, d.item_doctype = i.item_name, i.uom, item_doctype(i)
 			d.system_qty = flt(balances.get(d.item_code), 3)
 			# not counted = taken as equal to the system
 			d.counted_qty = flt(d.system_qty if d.counted_qty is None else d.counted_qty, 3)
@@ -131,15 +138,15 @@ class FranchiseReconciliation(Document):
 				where ip.price_list = %s and ip.selling = 1 and i.is_stock_item = 1 and i.disabled = 0""",
 				get_settings().mrp_price_list))
 		entered = {d.item_code: d.counted_qty for d in self.items}
-		names = {i.name: i for i in frappe.get_all(
-			"Item", filters={"name": ["in", list(codes)]}, fields=["name", "item_name", "stock_uom"])} if codes else {}
+		names = item_info(list(codes))
 		mrp = get_mrp(list(codes), self.posting_date) if codes and get_settings().mrp_price_list else {}
 		self.set("items", [])
-		for code in sorted(codes, key=lambda c: (names[c].item_name or c) if c in names else c):
+		for code in sorted(codes, key=lambda c: (names[c].own, names[c].item_name or c) if c in names else (0, c)):
 			if code not in names:
 				continue
 			self.append("items", {
-				"item_code": code, "item_name": names[code].item_name, "uom": names[code].stock_uom,
+				"item_code": code, "item_doctype": item_doctype(names[code]), "item_name": names[code].item_name,
+				"uom": names[code].uom,
 				"system_qty": flt(balances.get(code), 3), "counted_qty": entered.get(code), "mrp": flt(mrp.get(code)),
 			})
 		if self.include_cash:

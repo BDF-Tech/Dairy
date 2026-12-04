@@ -36,7 +36,9 @@ class FranchisePOSDashboard {
 		const date = (v) => (v ? frappe.datetime.str_to_user(v) : "-");
 		const k = d.kpi;
 		const cards = [
-			[__("Franchise Sales (MRP)"), money(k.net_sales), `${k.bills} ${__("bills")}`],
+			[__("Franchise Sales"), money(k.net_sales), `${k.bills} ${__("bills")} · ${__("after discount")}`],
+			[__("BDF Item Sales"), money(k.net_sales - k.own_sales), __("own items: {0}", [money(k.own_sales)])],
+			[__("Discount Given"), money(k.discount), __("on bills, this period"), k.discount ? "red" : null],
 			d.can_invoice ? [__("Bought from BDF"), money(k.bought), __("invoice value")] : null,
 			d.can_stock ? [__("Stock in Hand (MRP)"), money(k.stock_value), __("as of now")] : null,
 			d.can_stock ? [__("Wastage (MRP)"), money(k.wastage_value), __("in this period")] : null,
@@ -52,7 +54,9 @@ class FranchisePOSDashboard {
 				<td><a href="/app/customer/${encodeURIComponent(r.franchise)}"><b>${esc(r.franchise)}</b></a>
 					<div class="text-muted small">${esc([r.franchise_name, r.territory].filter(Boolean).join(" · "))}</div></td>
 				${d.can_invoice ? `<td class="text-right">${money(r.bought)}</td>` : ""}
-				<td class="text-right"><b>${money(r.net_sales)}</b></td>
+				<td class="text-right"><b>${money(r.net_sales)}</b>
+					${r.own_sales ? `<div class="text-muted small">${__("BDF")} ${money(r.bdf_sales)} · ${__("Own")} ${money(r.own_sales)}</div>` : ""}</td>
+				<td class="text-right ${r.discount ? "text-danger" : ""}">${r.discount ? money(r.discount) : "-"}</td>
 				<td class="text-right">${r.bills}</td>
 				${d.can_stock ? `<td class="text-right">${money(r.stock_value)}</td><td class="text-right">${money(r.wastage_value)}</td>` : ""}
 				${d.can_cash ? `<td class="text-right ${r.cash_difference < 0 ? "text-danger" : ""}">${r.cash_difference ? money(r.cash_difference) : "-"}</td>` : ""}
@@ -68,8 +72,9 @@ class FranchisePOSDashboard {
 			</tr>`).join("");
 
 		const items = d.items.map((i) => `
-			<tr><td>${esc(i.item_name || i.item_code)}</td>
-			<td class="text-right">${format_number(i.qty, null, 0)} ${esc(i.uom || "")}</td>
+			<tr><td>${esc(i.item_name || i.item_code)}${i.item_doctype === "Franchise Item"
+				? ` <span class="indicator-pill gray">${__("Own")}</span>` : ""}</td>
+			<td class="text-right">${format_number(i.qty, null, i.qty % 1 ? 2 : 0)} ${esc(i.uom || "")}</td>
 			<td class="text-right">${money(i.amount)}</td></tr>`).join("");
 		const modes = d.modes.map((m) => `
 			<tr><td>${esc(m.payment_mode || "-")}</td><td class="text-right">${money(m.amount)}</td></tr>`).join("");
@@ -84,12 +89,13 @@ class FranchisePOSDashboard {
 			<div class="fpos-box"><div class="fpos-title">${__("Franchise-wise")}</div>
 				<div class="fpos-scroll"><table class="table table-sm fpos-table"><thead><tr>
 					<th>${__("Franchise")}</th>${d.can_invoice ? `<th class="text-right">${__("Bought from BDF")}</th>` : ""}
-					<th class="text-right">${__("Sold (MRP)")}</th><th class="text-right">${__("Bills")}</th>
+					<th class="text-right">${__("Sold (net)")}</th><th class="text-right">${__("Discount")}</th>
+					<th class="text-right">${__("Bills")}</th>
 					${d.can_stock ? `<th class="text-right">${__("Stock in Hand")}</th><th class="text-right">${__("Wastage")}</th>` : ""}
 					${d.can_cash ? `<th class="text-right">${__("Cash +/-")}</th>` : ""}
 					${d.can_delivery ? `<th class="text-right">${__("Deliveries")}</th>` : ""}
 					<th>${__("Last Bill")}</th><th>${__("Last Day Close")}</th>
-				</tr></thead><tbody>${rows || empty(10)}</tbody></table></div></div>
+				</tr></thead><tbody>${rows || empty(11)}</tbody></table></div></div>
 			<div class="fpos-two">
 				<div class="fpos-box"><div class="fpos-title">${__("Top Items")}</div>
 					<table class="table table-sm fpos-table"><thead><tr><th>${__("Item")}</th>

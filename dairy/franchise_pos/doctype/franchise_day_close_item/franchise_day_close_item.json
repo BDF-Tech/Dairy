@@ -5,6 +5,7 @@
  "engine": "InnoDB",
  "field_order": [
   "item_code",
+  "item_doctype",
   "item_name",
   "uom",
   "opening_qty",
@@ -19,9 +20,9 @@
  "fields": [
   {
    "fieldname": "item_code",
-   "fieldtype": "Link",
+   "fieldtype": "Dynamic Link",
    "label": "Item",
-   "options": "Item",
+   "options": "item_doctype",
    "reqd": 1,
    "in_list_view": 1,
    "columns": 2
@@ -103,10 +104,19 @@
    "in_list_view": 1,
    "columns": 1,
    "description": "Counted Closing - (System Closing - Wastage)"
+  },
+  {
+   "fieldname": "item_doctype",
+   "fieldtype": "Link",
+   "label": "Item Type",
+   "options": "DocType",
+   "default": "Item",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-11-16 10:00:00.000000",
+ "modified": "2026-12-04 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Day Close Item",

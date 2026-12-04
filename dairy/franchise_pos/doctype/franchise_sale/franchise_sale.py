@@ -4,12 +4,17 @@ from frappe.model.document import Document
 from frappe.utils import flt, getdate, nowtime, today
 
 from dairy.franchise_pos.stock import (
+	set_item_doctypes,
 	add_ledger_rows,
 	check_day_open,
 	get_balances,
 	get_mrp,
 	get_settings,
+	item_doctype,
+	item_info,
+	loose_items,
 	need_pos_franchise,
+	qty_allowed,
 	remove_ledger_rows,
 )
 
@@ -17,6 +22,11 @@ from dairy.franchise_pos.stock import (
 class FranchiseSale(Document):
 	"""The bill a franchise gives its own buyer. It only moves the franchise's stock book:
 	no BDF stock ledger, no BDF accounts."""
+
+	def _validate_links(self):
+		# BDF item or the franchise's own item: set before Frappe checks the item links (insert checks them first)
+		set_item_doctypes(self.items)
+		super()._validate_links()
 
 	def validate(self):
 		need_pos_franchise(self.franchise)
@@ -31,50 +41,122 @@ class FranchiseSale(Document):
 		self.set_items()
 
 	def set_items(self):
+		"""Lines at MRP (a return: at the bill's own rates), loose lines by weight, then the bill discount."""
 		if not self.items:
 			frappe.throw(_("Add at least one item."))
 		codes = [d.item_code for d in self.items]
 		if len(codes) != len(set(codes)):
 			frappe.throw(_("The same item is entered twice. Keep one line per item."))
 
-		info = {
-			i.name: i
-			for i in frappe.get_all("Item", filters={"name": ["in", codes]}, fields=["name", "item_name", "stock_uom"])
-		}
+		info = item_info(codes)
+		loose = loose_items(self.franchise)
+		orig = self.return_lines() if self.is_return else {}
 		# a sale is always at MRP; a return is always at the rate of the bill it reverses
-		rates = self.return_rates() if self.is_return else get_mrp(codes, self.posting_date)
+		rates = {c: r.rate for c, r in orig.items()} if self.is_return else get_mrp(codes, self.posting_date)
 
-		self.total_qty = self.grand_total = 0
+		self.total_qty = self.total = 0
 		for d in self.items:
+			i = info.get(d.item_code)
+			if not i:
+				frappe.throw(_("Row {0}: item {1} not found.").format(d.idx, d.item_code))
+			if i.own and i.franchise != self.franchise:
+				frappe.throw(_("Row {0}: {1} is another franchise's item.").format(d.idx, i.item_name))
+			if i.disabled and not self.is_return:
+				frappe.throw(_("Row {0}: {1} is disabled.").format(d.idx, frappe.bold(i.item_name)))
+			d.item_name, d.uom, d.item_doctype = i.item_name, i.uom, item_doctype(i)
+
+			# loose sale: the weight decides the quantity (e.g. 0.5 kg of a 5 kg pack = 0.1 pack)
+			o = orig.get(d.item_code)
+			kg = loose.get(d.item_code)
+			if self.is_return and o and flt(o.weight_kg) and flt(o.qty):
+				kg = flt(o.weight_kg) / flt(o.qty)
+			elif self.is_return:
+				kg = None
+			if kg and flt(d.weight_kg) > 0:
+				d.qty = flt(flt(d.weight_kg) / kg, 6)
 			if flt(d.qty) <= 0:
 				frappe.throw(_("Row {0}: quantity must be more than zero.").format(d.idx))
-			d.item_name, d.uom = info[d.item_code].item_name, info[d.item_code].stock_uom
+			if kg:
+				d.weight_kg = flt(flt(d.qty) * kg, 3)
+			else:
+				d.weight_kg = 0
+				# BDF items: whole units unless listed for loose sale; own items: as their unit allows (Kg can be 0.5)
+				whole = abs(flt(d.qty) - round(flt(d.qty))) < 0.0001
+				if not (whole or (i.own and qty_allowed(d.uom, d.qty))):
+					frappe.throw(_("Row {0}: {1} is sold in whole {2} only (loose sale is not allowed for it).").format(
+						d.idx, frappe.bold(d.item_name), d.uom))
+
 			d.rate = flt(rates.get(d.item_code))
 			if not d.rate:
 				frappe.throw(_("Row {0}: MRP is not set for {1}.").format(d.idx, frappe.bold(d.item_name)))
 			d.amount = flt(flt(d.qty) * d.rate, 2)
 			self.total_qty += flt(d.qty)
-			self.grand_total += d.amount
-		self.grand_total = flt(self.grand_total, 2)
+			self.total += d.amount
+		self.total = flt(self.total, 2)
+		self.total_qty = flt(self.total_qty, 3)
+		self.set_discount(orig)
 
-	def return_rates(self):
-		"""Checks the return against the original bill and gives back that bill's rates."""
+	def set_discount(self, orig):
+		"""A discount on the whole bill (Rs. or %), up to the limit in Franchise POS Settings, with a reason.
+		It is shared over the lines by amount, so BDF items and own items each carry their part.
+		A return gives back the discount of the lines it returns."""
+		if self.is_return:
+			for d in self.items:
+				o = orig.get(d.item_code)
+				d.discount_amount = flt(flt(o.discount_amount) / flt(o.qty) * flt(d.qty), 2) if o and flt(o.qty) else 0
+			self.discount_amount = flt(sum(flt(d.discount_amount) for d in self.items), 2)
+			self.discount_type, self.discount_value = "Amount", self.discount_amount
+		else:
+			value = flt(self.discount_value)
+			if value < 0:
+				frappe.throw(_("Discount cannot be negative."))
+			if self.discount_type == "Percent":
+				value = min(value, 100)
+				self.discount_amount = flt(self.total * value / 100, 2)
+			else:
+				self.discount_type = "Amount"
+				self.discount_amount = flt(value, 2)
+			if self.discount_amount:
+				limit = flt(get_settings().max_discount_percent)
+				if limit <= 0:
+					frappe.throw(_("Discount is not allowed on bills."))
+				if self.discount_amount > flt(self.total * limit / 100, 2) + 0.001:
+					frappe.throw(_("Discount can be at most {0}% of the bill (Rs. {1}).").format(
+						flt(limit, 2), flt(self.total * limit / 100, 2)), title=_("Discount too high"))
+				if not self.discount_reason:
+					frappe.throw(_("Choose the reason for the discount."))
+			else:
+				self.discount_value, self.discount_reason = 0, None
+			left = self.discount_amount
+			for n, d in enumerate(self.items, 1):
+				share = left if n == len(self.items) else (
+					flt(self.discount_amount * d.amount / self.total, 2) if self.total else 0)
+				d.discount_amount = share
+				left = flt(left - share, 2)
+		for d in self.items:
+			d.net_amount = flt(flt(d.amount) - flt(d.discount_amount), 2)
+		self.grand_total = flt(self.total - flt(self.discount_amount), 2)
+
+	def return_lines(self):
+		"""Checks the return against the original bill and gives back that bill's lines (rate, discount, weight)."""
 		if not self.return_against:
 			frappe.throw(_("Choose the bill this return is against."))
 		orig = frappe.db.get_value(
-			"Franchise Sale", self.return_against, ["franchise", "docstatus", "is_return", "payment_mode"], as_dict=True
+			"Franchise Sale", self.return_against,
+			["franchise", "docstatus", "is_return", "payment_mode", "discount_reason"], as_dict=True
 		)
 		if not orig or orig.docstatus != 1 or orig.is_return:
 			frappe.throw(_("{0} is not a submitted bill.").format(self.return_against))
 		if orig.franchise != self.franchise:
 			frappe.throw(_("Bill {0} belongs to another franchise.").format(self.return_against))
 		self.payment_mode = orig.payment_mode
+		self.discount_reason = orig.discount_reason
 
 		sold = {
 			r.item_code: r
 			for r in frappe.get_all(
 				"Franchise Sale Item", filters={"parent": self.return_against, "parenttype": "Franchise Sale"},
-				fields=["item_code", "qty", "rate"],
+				fields=["item_code", "qty", "rate", "weight_kg", "discount_amount"],
 			)
 		}
 		already = dict(
@@ -87,14 +169,17 @@ class FranchiseSale(Document):
 			)
 		)
 		for d in self.items:
-			if d.item_code not in sold:
+			o = sold.get(d.item_code)
+			if not o:
 				frappe.throw(_("Row {0}: {1} is not on bill {2}.").format(d.idx, d.item_code, self.return_against))
-			left = flt(sold[d.item_code].qty) - flt(already.get(d.item_code))
+			if flt(o.weight_kg) and flt(d.weight_kg) > 0 and flt(o.qty):
+				d.qty = flt(flt(d.weight_kg) * flt(o.qty) / flt(o.weight_kg), 6)
+			left = flt(o.qty) - flt(already.get(d.item_code))
 			if flt(d.qty) > left + 0.0001:
 				frappe.throw(
-					_("Row {0}: only {1} of {2} can still be returned.").format(d.idx, left, d.item_code)
+					_("Row {0}: only {1} of {2} can still be returned.").format(d.idx, flt(left, 3), d.item_code)
 				)
-		return {code: r.rate for code, r in sold.items()}
+		return sold
 
 	def before_submit(self):
 		# checked before anything is written, so a refused bill leaves no trace
