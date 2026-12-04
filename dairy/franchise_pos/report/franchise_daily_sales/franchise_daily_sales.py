@@ -22,7 +22,8 @@ def get_columns():
 		{"label": _("Franchise Name"), "fieldname": "franchise_name", "fieldtype": "Data", "width": 190},
 		{"label": _("Bills"), "fieldname": "bill_count", "fieldtype": "Int", "width": 70},
 		{"label": _("Qty Sold"), "fieldname": "qty", "fieldtype": "Float", "width": 90},
-		cur("Sales", "total_sales"), cur("Sale Returns", "return_amount"), cur("Net Sales", "net_sales", 120),
+		cur("Sales", "total_sales"), cur("Sale Returns", "return_amount"), cur("Discount", "discount_amount", 100),
+		cur("Net Sales", "net_sales", 120), cur("BDF Items", "bdf_sales"), cur("Own Items", "own_sales"),
 		cur("Cash", "cash_sales", 100), cur("UPI", "upi_sales", 100), cur("Card", "card_sales", 100),
 		cur("Credit", "credit_sales", 100),
 		{"label": _("Day Closed"), "fieldname": "day_closed", "fieldtype": "Data", "width": 100},
@@ -46,6 +47,7 @@ def get_data(filters):
 			sum({sign} * total_qty) qty,
 			sum(if(is_return, 0, grand_total)) total_sales,
 			sum(if(is_return, grand_total, 0)) return_amount,
+			sum({sign} * ifnull(discount_amount, 0)) discount_amount,
 			sum({sign} * grand_total) net_sales,
 			sum(if(payment_mode = 'Cash', {sign} * grand_total, 0)) cash_sales,
 			sum(if(payment_mode = 'UPI', {sign} * grand_total, 0)) upi_sales,
@@ -57,6 +59,16 @@ def get_data(filters):
 		order by posting_date desc, franchise_name""",
 		filters, as_dict=True,
 	)
+	# net sales of BDF items vs the franchise's own items (the bill discount is shared over the lines)
+	split = {}
+	if rows:
+		for d, f, dt, amount in frappe.db.sql(
+			f"""select `tab{SALE}`.posting_date, `tab{SALE}`.franchise, i.item_doctype,
+				sum({sign} * ifnull(i.net_amount, i.amount))
+			from `tabFranchise Sale Item` i join `tab{SALE}` on `tab{SALE}`.name = i.parent
+			where `tab{SALE}`.docstatus = 1 and `tab{SALE}`.posting_date between %(from_date)s and %(to_date)s {cond}
+			group by `tab{SALE}`.posting_date, `tab{SALE}`.franchise, i.item_doctype""", filters):
+			split[(f, d, "own" if dt == "Franchise Item" else "bdf")] = amount
 	closed = set()
 	if rows and frappe.has_permission("Franchise Day Close", "read"):
 		closed = {
@@ -65,5 +77,7 @@ def get_data(filters):
 									filters={"docstatus": 1, "posting_date": ["between", [filters.from_date, filters.to_date]]})
 		}
 	for r in rows:
+		r.bdf_sales = split.get((r.franchise, r.posting_date, "bdf"), 0)
+		r.own_sales = split.get((r.franchise, r.posting_date, "own"), 0)
 		r.day_closed = _("Yes") if (r.franchise, r.posting_date) in closed else _("No")
 	return rows

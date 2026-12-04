@@ -17,6 +17,9 @@
   "total_sales",
   "return_amount",
   "net_sales",
+  "discount_amount",
+  "bdf_sales",
+  "own_sales",
   "cb2",
   "cash_sales",
   "upi_sales",
@@ -248,10 +251,28 @@
    "label": "Reason for Cash Difference",
    "depends_on": "eval:doc.cash_difference",
    "mandatory_depends_on": "eval:doc.cash_difference && !doc.auto_closed"
+  },
+  {
+   "fieldname": "discount_amount",
+   "fieldtype": "Currency",
+   "label": "Discount Given",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bdf_sales",
+   "fieldtype": "Currency",
+   "label": "BDF Item Sales (net)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "own_sales",
+   "fieldtype": "Currency",
+   "label": "Own Item Sales (net)",
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-11-20 10:00:00.000000",
+ "modified": "2026-12-04 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Day Close",

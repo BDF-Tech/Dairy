@@ -64,10 +64,18 @@ def get_data(from_date=None, to_date=None, franchise=None):
 	# ---- sales per franchise
 	sales = frappe.db.sql(
 		f"""select franchise, sum(if(is_return, 0, 1)) bills, sum({sign} * grand_total) net_sales,
-			sum(if(is_return, grand_total, 0)) returns, max(posting_date) last_bill
+			sum(if(is_return, grand_total, 0)) returns, max(posting_date) last_bill,
+			sum({sign} * ifnull(discount_amount, 0)) discount
 		from `tab{SALE}` where docstatus = 1 and posting_date between %(from_date)s and %(to_date)s {cond(SALE)}
 		group by franchise""", args, as_dict=True)
 	sales = {r.franchise: r for r in sales}
+	# net sales of the franchise's own items (bread, cold drinks...), apart from BDF items
+	own_sales = dict(frappe.db.sql(
+		f"""select `tab{SALE}`.franchise, sum(if(`tab{SALE}`.is_return, -1, 1) * ifnull(i.net_amount, i.amount))
+		from `tabFranchise Sale Item` i join `tab{SALE}` on `tab{SALE}`.name = i.parent
+		where `tab{SALE}`.docstatus = 1 and `tab{SALE}`.posting_date between %(from_date)s and %(to_date)s
+			and i.item_doctype = 'Franchise Item' {cond(SALE)}
+		group by `tab{SALE}`.franchise""", args))
 
 	# ---- stock in hand now + wastage in the period, per franchise and item
 	can_stock = frappe.has_permission(LEDGER, "read")
@@ -136,7 +144,9 @@ def get_data(from_date=None, to_date=None, franchise=None):
 			"franchise": c.name, "franchise_name": c.customer_name, "territory": c.territory,
 			"bought": flt(bought.get(c.name), 2), "received_value": flt(st.get("received_value"), 2),
 			"net_sales": flt(s.get("net_sales"), 2), "bills": int(s.get("bills") or 0),
-			"returns": flt(s.get("returns"), 2), "stock_value": flt(st.get("stock_value"), 2),
+			"returns": flt(s.get("returns"), 2), "discount": flt(s.get("discount"), 2),
+			"own_sales": flt(own_sales.get(c.name), 2),
+			"bdf_sales": flt(flt(s.get("net_sales")) - flt(own_sales.get(c.name)), 2), "stock_value": flt(st.get("stock_value"), 2),
 			"wastage_value": flt(st.get("wastage_value"), 2),
 			"last_bill": s.get("last_bill"), "last_close": last_close, "last_close_auto": c.name in auto,
 			"pending_close": pend,
@@ -155,8 +165,8 @@ def get_data(from_date=None, to_date=None, franchise=None):
 		from `tab{SALE}` where docstatus = 1 and posting_date between %(from_date)s and %(to_date)s {cond(SALE)}
 		group by posting_date order by posting_date""", args, as_dict=True)
 	items = frappe.db.sql(
-		f"""select i.item_code, max(i.item_name) item_name, max(i.uom) uom,
-			sum({sign} * i.qty) qty, sum({sign} * i.amount) amount
+		f"""select i.item_code, max(i.item_name) item_name, max(i.uom) uom, max(i.item_doctype) item_doctype,
+			sum({sign} * i.qty) qty, sum({sign} * ifnull(i.net_amount, i.amount)) amount
 		from `tabFranchise Sale Item` i join `tab{SALE}` on `tab{SALE}`.name = i.parent
 		where `tab{SALE}`.docstatus = 1 and `tab{SALE}`.posting_date between %(from_date)s and %(to_date)s {cond(SALE)}
 		group by i.item_code order by amount desc limit 10""", args, as_dict=True)
@@ -175,6 +185,8 @@ def get_data(from_date=None, to_date=None, franchise=None):
 		"can_delivery": frappe.has_permission("Franchise Stock Receipt", "read"),
 		"kpi": {
 			"net_sales": sum(r["net_sales"] for r in rows),
+			"discount": sum(r["discount"] for r in rows),
+			"own_sales": sum(r["own_sales"] for r in rows),
 			"bills": sum(r["bills"] for r in rows),
 			"bought": sum(r["bought"] for r in rows),
 			"stock_value": sum(r["stock_value"] for r in rows),

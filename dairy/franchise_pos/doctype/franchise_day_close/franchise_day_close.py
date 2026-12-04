@@ -4,9 +4,12 @@ from frappe.model.document import Document
 from frappe.utils import flt, getdate, today
 
 from dairy.franchise_pos.stock import (
+	set_item_doctypes,
 	add_ledger_rows,
 	day_figures,
 	day_sales,
+	item_doctype,
+	item_info,
 	last_closed_date,
 	need_pos_franchise,
 	opening_cash,
@@ -19,6 +22,11 @@ from dairy.franchise_pos.stock import (
 class FranchiseDayClose(Document):
 	"""End of day for a franchise: opening / received / sold / closing per item, wastage, and the
 	counted stock. The counted closing becomes tomorrow's opening."""
+
+	def _validate_links(self):
+		# BDF item or the franchise's own item: set before Frappe checks the item links (insert checks them first)
+		set_item_doctypes(self.items)
+		super()._validate_links()
 
 	def validate(self):
 		need_pos_franchise(self.franchise)
@@ -56,9 +64,11 @@ class FranchiseDayClose(Document):
 		# an item counted on the shelf that the book does not know about (opening stock on day one)
 		extra = [c for c in entered if c not in known]
 		if extra:
-			for i in frappe.get_all("Item", filters={"name": ["in", extra]}, fields=["name", "item_name", "stock_uom"]):
-				rows.append(frappe._dict(item_code=i.name, item_name=i.item_name, uom=i.stock_uom, opening_qty=0,
-										received_qty=0, sold_qty=0, returned_qty=0, expected_qty=0))
+			for code, i in item_info(extra).items():
+				if i.own and i.franchise != self.franchise:
+					continue
+				rows.append(frappe._dict(item_code=code, item_name=i.item_name, uom=i.uom, item_doctype=item_doctype(i),
+										opening_qty=0, received_qty=0, sold_qty=0, returned_qty=0, expected_qty=0))
 
 		self.set("items", [])
 		for r in rows:
@@ -72,8 +82,8 @@ class FranchiseDayClose(Document):
 			if actual < 0:
 				frappe.throw(_("{0}: counted closing cannot be negative.").format(r.item_name))
 			self.append("items", {
-				"item_code": r.item_code, "item_name": r.item_name, "uom": r.uom,
-				"opening_qty": r.opening_qty, "received_qty": r.received_qty, "sold_qty": r.sold_qty,
+				"item_code": r.item_code, "item_doctype": r.get("item_doctype") or "Item", "item_name": r.item_name,
+				"uom": r.uom, "opening_qty": r.opening_qty, "received_qty": r.received_qty, "sold_qty": r.sold_qty,
 				"returned_qty": r.returned_qty, "expected_qty": r.expected_qty,
 				"wastage_qty": wastage, "actual_qty": actual, "difference_qty": flt(actual - book, 3),
 			})

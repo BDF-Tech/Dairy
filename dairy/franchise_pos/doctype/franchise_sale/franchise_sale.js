@@ -42,6 +42,7 @@ frappe.ui.form.on("Franchise Sale Item", {
 		}).then((r) => {
 			const d = r.message || {};
 			row.item_name = d.item_name;
+			row.item_doctype = d.item_doctype || "Item";
 			row.uom = d.uom;
 			row.rate = d.rate;
 			row.amount = flt(row.qty) * flt(row.rate);
@@ -59,8 +60,14 @@ frappe.ui.form.on("Franchise Sale Item", {
 	items_remove: set_totals,
 });
 
+frappe.ui.form.on("Franchise Sale", { discount_type: set_totals, discount_value: set_totals });
+
 function set_totals(frm) {
+	// a guide only: the server works out the discount and the net total again on save
 	let qty = 0, total = 0;
 	(frm.doc.items || []).forEach((d) => { qty += flt(d.qty); total += flt(d.amount); });
-	frm.set_value({ total_qty: qty, grand_total: total });
+	const v = flt(frm.doc.discount_value);
+	const discount = frm.doc.is_return ? flt(frm.doc.discount_amount)
+		: flt(frm.doc.discount_type === "Percent" ? (total * Math.min(v, 100)) / 100 : v, 2);
+	frm.set_value({ total_qty: qty, total: total, discount_amount: discount, grand_total: total - discount });
 }
