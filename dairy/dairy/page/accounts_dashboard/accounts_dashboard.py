@@ -163,35 +163,8 @@ def _compute_slow_block(company, to_date):
 	# / we owe them (payable, a credit balance); the opposite sign is an advance.
 	# Because payments aren't invoice-matched, honest invoice-date ageing buckets
 	# aren't derivable here - we report real totals + party counts + advances.
-	ar = frappe.db.sql(
-		"""SELECT
-			ROUND(SUM(CASE WHEN bal > 0 THEN bal ELSE 0 END), 2) AS owed,
-			SUM(CASE WHEN bal > 0 THEN 1 ELSE 0 END) AS owing_count,
-			ROUND(SUM(CASE WHEN bal < 0 THEN -bal ELSE 0 END), 2) AS advances
-		   FROM (
-			SELECT gl.party, SUM(gl.debit - gl.credit) AS bal
-			FROM `tabGL Entry` gl JOIN `tabAccount` a ON a.name = gl.account
-			WHERE gl.company = %(company)s AND gl.is_cancelled = 0
-			  AND a.account_type = 'Receivable' AND gl.party_type = 'Customer'
-			  AND gl.posting_date <= %(t)s
-			GROUP BY gl.party
-		   ) t""", p, as_dict=True,
-	)[0]
-
-	ap = frappe.db.sql(
-		"""SELECT
-			ROUND(SUM(CASE WHEN bal < 0 THEN -bal ELSE 0 END), 2) AS owed,
-			SUM(CASE WHEN bal < 0 THEN 1 ELSE 0 END) AS owing_count,
-			ROUND(SUM(CASE WHEN bal > 0 THEN bal ELSE 0 END), 2) AS advances
-		   FROM (
-			SELECT gl.party, SUM(gl.debit - gl.credit) AS bal
-			FROM `tabGL Entry` gl JOIN `tabAccount` a ON a.name = gl.account
-			WHERE gl.company = %(company)s AND gl.is_cancelled = 0
-			  AND a.account_type = 'Payable' AND gl.party_type = 'Supplier'
-			  AND gl.posting_date <= %(t)s
-			GROUP BY gl.party
-		   ) t""", p, as_dict=True,
-	)[0]
+	ar = _party_position(company, to_date, "Receivable", "Customer")
+	ap = _party_position(company, to_date, "Payable", "Supplier")
 
 	# ---- 7-day trends (ending to_date) ---------------------------------
 	trend = _seven_day_trend(company, to_date)
@@ -228,15 +201,201 @@ def _compute_slow_block(company, to_date):
 			"owed": round(flt(ar.owed), 2),
 			"count": int(flt(ar.owing_count)),
 			"advances": round(flt(ar.advances), 2),
+			"ageing": ar.ageing,
+			"top": ar.top,
+			"group_field": ar.group_field,
+			"groups": ar.groups,
 		},
 		"payable": {
 			"owed": round(flt(ap.owed), 2),
 			"count": int(flt(ap.owing_count)),
 			"advances": round(flt(ap.advances), 2),
+			"ageing": ap.ageing,
+			"top": ap.top,
+			"group_field": ap.group_field,
+			"groups": ap.groups,
 		},
+		"pl": _profit_and_loss(company, fy_start, fy_to),
+		"monthly": _monthly_sales_purchases(company, to_date),
+		"warehouses": _warehouse_stock(company),
 		"alerts": alerts,
 		"trend": trend,
+		"computed_at": str(frappe.utils.now_datetime().replace(microsecond=0)),
 	}
+
+
+# Ageing buckets (days old, inclusive upper bound; None = open-ended).
+AGEING_BUCKETS = [("0–30", 30), ("31–60", 60), ("61–90", 90), ("91–120", 120), ("120+", None)]
+
+
+def _party_position(company, to_date, account_type, party_type):
+	"""Net party balances on the Receivable / Payable control accounts, plus
+	ageing and the largest balances.
+
+	Receivable: a debit balance (bal > 0) means the customer owes us.
+	Payable:    a credit balance (bal < 0) means we owe the supplier.
+	The opposite sign is an advance.
+
+	AGEING (FIFO). Payments are posted on-account, not matched to invoices, so
+	there is no per-invoice outstanding to age. Instead we assume the usual
+	rule - a payment clears the oldest bills first - which means whatever is
+	still owed belongs to the party's MOST RECENT bills. We walk each owing
+	party's bills (debits for customers, credits for suppliers) backwards from
+	the as-of date until their balance is covered; any balance not covered by
+	bills of the last 120 days falls in the 120+ bucket. Only 121 days of bills
+	are read, so this stays cheap however old the ledger is.
+	"""
+	owes_sign = 1 if account_type == "Receivable" else -1
+	q = {"company": company, "t": to_date, "at": account_type, "pt": party_type}
+
+	rows = frappe.db.sql(
+		"""SELECT gl.party, SUM(gl.debit - gl.credit) AS bal
+		   FROM `tabGL Entry` gl JOIN `tabAccount` a ON a.name = gl.account
+		   WHERE gl.company = %(company)s AND gl.is_cancelled = 0
+		     AND a.account_type = %(at)s AND gl.party_type = %(pt)s
+		     AND gl.posting_date <= %(t)s
+		   GROUP BY gl.party""", q, as_dict=True)
+
+	owing, advance_by_party = {}, {}
+	for r in rows:
+		v = flt(r.bal) * owes_sign
+		if v > 0.005:
+			owing[r.party] = v
+		elif v < -0.005:
+			advance_by_party[r.party] = -v
+
+	nb = len(AGEING_BUCKETS)
+	party_buckets = {p: [0.0] * nb for p in owing}
+	if owing:
+		bill_col = "gl.debit" if owes_sign == 1 else "gl.credit"
+		bills = frappe.db.sql(
+			f"""SELECT gl.party, gl.posting_date AS d, SUM({bill_col}) AS amt
+			   FROM `tabGL Entry` gl JOIN `tabAccount` a ON a.name = gl.account
+			   WHERE gl.company = %(company)s AND gl.is_cancelled = 0
+			     AND a.account_type = %(at)s AND gl.party_type = %(pt)s
+			     AND gl.posting_date BETWEEN %(s)s AND %(t)s AND {bill_col} > 0
+			   GROUP BY gl.party, gl.posting_date
+			   ORDER BY gl.posting_date DESC""",
+			{**q, "s": add_days(getdate(to_date), -120)}, as_dict=True)
+		remaining = dict(owing)
+		t = getdate(to_date)
+		for b in bills:
+			left = remaining.get(b.party, 0)
+			if left <= 0:
+				continue
+			take = min(left, flt(b.amt))
+			remaining[b.party] = left - take
+			party_buckets[b.party][_bucket_index(date_diff(t, b.d))] += take
+		for p, v in remaining.items():
+			if v > 0:
+				party_buckets[p][-1] += v
+
+	# Customer Group / Supplier Group of every party with a balance, so the
+	# card can be filtered by group without another round trip.
+	group_field = "customer_group" if party_type == "Customer" else "supplier_group"
+	name_field = "customer_name" if party_type == "Customer" else "supplier_name"
+	parties = set(owing) | set(advance_by_party)
+	meta = {}
+	if parties:
+		for r in frappe.get_all(party_type, filters={"name": ["in", list(parties)]},
+				fields=["name", name_field, group_field]):
+			meta[r.name] = (r.get(name_field) or r.name, r.get(group_field) or "Not set")
+
+	def summarise(owing_sub, adv_sub):
+		buckets = [0.0] * nb
+		for p in owing_sub:
+			for i, v in enumerate(party_buckets[p]):
+				buckets[i] += v
+		top = sorted(owing_sub.items(), key=lambda kv: kv[1], reverse=True)[:6]
+		return {
+			"owed": round(sum(owing_sub.values()), 2),
+			"owing_count": len(owing_sub),
+			"advances": round(sum(adv_sub.values()), 2),
+			"ageing": [{"label": lbl, "value": round(v, 2)} for (lbl, _), v in zip(AGEING_BUCKETS, buckets)],
+			"top": [{"party": p, "name": meta.get(p, (p,))[0], "value": round(v, 2)} for p, v in top],
+		}
+
+	by_group_owing, by_group_adv = {}, {}
+	for p, v in owing.items():
+		by_group_owing.setdefault(meta.get(p, (p, "Not set"))[1], {})[p] = v
+	for p, v in advance_by_party.items():
+		by_group_adv.setdefault(meta.get(p, (p, "Not set"))[1], {})[p] = v
+	groups = []
+	for g in set(by_group_owing) | set(by_group_adv):
+		groups.append({"group": g, **summarise(by_group_owing.get(g, {}), by_group_adv.get(g, {}))})
+	groups.sort(key=lambda x: x["owed"], reverse=True)
+
+	return frappe._dict({**summarise(owing, advance_by_party), "group_field": group_field, "groups": groups})
+
+
+def _bucket_index(days):
+	for i, (_, upper) in enumerate(AGEING_BUCKETS):
+		if upper is None or days <= upper:
+			return i
+	return len(AGEING_BUCKETS) - 1
+
+
+def _profit_and_loss(company, fy_start, fy_to):
+	"""Income / expense / net profit for the fiscal year to date, by month.
+	Straight from the GL on Income and Expense accounts (the same basis as the
+	Profit and Loss Statement), excluding Period Closing Vouchers."""
+	rows = frappe.db.sql(
+		"""SELECT DATE_FORMAT(gl.posting_date, '%%Y-%%m') AS m,
+			SUM(CASE WHEN a.root_type = 'Income'  THEN gl.credit - gl.debit ELSE 0 END) AS income,
+			SUM(CASE WHEN a.root_type = 'Expense' THEN gl.debit - gl.credit ELSE 0 END) AS expense
+		   FROM `tabGL Entry` gl JOIN `tabAccount` a ON a.name = gl.account
+		   WHERE gl.company = %(company)s AND gl.is_cancelled = 0
+		     AND a.root_type IN ('Income', 'Expense')
+		     AND gl.voucher_type != 'Period Closing Voucher'
+		     AND gl.posting_date BETWEEN %(f)s AND %(t)s
+		   GROUP BY m ORDER BY m""",
+		{"company": company, "f": fy_start, "t": fy_to}, as_dict=True)
+	months = [{"month": r.m, "income": round(flt(r.income), 2), "expense": round(flt(r.expense), 2),
+		"net": round(flt(r.income) - flt(r.expense), 2)} for r in rows]
+	income = sum(m["income"] for m in months)
+	expense = sum(m["expense"] for m in months)
+	return {"income": round(income, 2), "expense": round(expense, 2),
+		"net": round(income - expense, 2), "months": months}
+
+
+def _monthly_sales_purchases(company, to_date):
+	"""Sales (outgoing bills) vs purchases (incoming bills), net totals, for the
+	12 calendar months ending with to_date's month."""
+	t = getdate(to_date)
+	start = add_months(t.replace(day=1), -11)
+	q = {"company": company, "s": start, "t": t}
+	si = frappe.db.sql(
+		"""SELECT DATE_FORMAT(posting_date, '%%Y-%%m') AS m, SUM(base_net_total) AS v
+		   FROM `tabSales Invoice`
+		   WHERE docstatus = 1 AND company = %(company)s AND status != 'Internal Transfer'
+		     AND posting_date BETWEEN %(s)s AND %(t)s GROUP BY m""", q, as_dict=True)
+	pi = frappe.db.sql(
+		"""SELECT DATE_FORMAT(posting_date, '%%Y-%%m') AS m, SUM(base_net_total) AS v
+		   FROM `tabPurchase Invoice`
+		   WHERE docstatus = 1 AND company = %(company)s
+		     AND posting_date BETWEEN %(s)s AND %(t)s GROUP BY m""", q, as_dict=True)
+	s_map = {r.m: flt(r.v) for r in si}
+	p_map = {r.m: flt(r.v) for r in pi}
+	labels, sales, purchases = [], [], []
+	for i in range(12):
+		d = add_months(start, i)
+		k = d.strftime("%Y-%m")
+		labels.append(d.strftime("%b %y"))
+		sales.append(round(s_map.get(k, 0), 2))
+		purchases.append(round(p_map.get(k, 0), 2))
+	return {"labels": labels, "sales": sales, "purchases": purchases}
+
+
+def _warehouse_stock(company):
+	"""Current stock value per warehouse (the old 'Warehouse wise Stock Value'
+	chart), largest first."""
+	rows = frappe.db.sql(
+		"""SELECT b.warehouse, SUM(b.stock_value) AS v
+		   FROM `tabBin` b JOIN `tabWarehouse` w ON w.name = b.warehouse
+		   WHERE w.company = %(company)s
+		   GROUP BY b.warehouse HAVING ABS(SUM(b.stock_value)) > 0.5
+		   ORDER BY v DESC""", {"company": company}, as_dict=True)
+	return [{"warehouse": r.warehouse, "value": round(flt(r.v), 2)} for r in rows]
 
 
 def _seven_day_trend(company, to_date):
@@ -352,7 +511,7 @@ def warm_cache():
 
 def _get_slow_block(company, to_date, refresh=False):
 	"""Cached wrapper around _compute_slow_block (TTL = CACHE_TTL)."""
-	key = f"accounts_dashboard::slow::{company}::{to_date}"
+	key = f"accounts_dashboard::slow::v3::{company}::{to_date}"
 	cache = frappe.cache()
 	if not refresh:
 		cached = cache.get_value(key)
@@ -422,7 +581,9 @@ def get_dashboard_data(from_date, to_date, company=None, refresh=0):
 			SUM(CASE WHEN payment_type = 'Pay'     AND paid_from = %(acc_od)s THEN base_paid_amount ELSE 0 END) AS od_pay,
 			SUM(CASE WHEN payment_type = 'Receive' AND paid_to   = %(acc_od)s THEN base_paid_amount ELSE 0 END) AS od_recv,
 			SUM(CASE WHEN payment_type = 'Pay'     AND paid_from = %(acc_ca)s THEN base_paid_amount ELSE 0 END) AS ca_pay,
-			SUM(CASE WHEN payment_type = 'Receive' AND paid_to   = %(acc_ca)s THEN base_paid_amount ELSE 0 END) AS ca_recv
+			SUM(CASE WHEN payment_type = 'Receive' AND paid_to   = %(acc_ca)s THEN base_paid_amount ELSE 0 END) AS ca_recv,
+			SUM(CASE WHEN payment_type = 'Receive' THEN base_received_amount ELSE 0 END) AS recv_total,
+			SUM(CASE WHEN payment_type = 'Pay'     THEN base_paid_amount     ELSE 0 END) AS pay_total
 		   FROM `tabPayment Entry`
 		   WHERE docstatus = 1 AND company = %(company)s
 		     AND posting_date BETWEEN %(f)s AND %(t)s""",
@@ -463,6 +624,26 @@ def get_dashboard_data(from_date, to_date, company=None, refresh=0):
 	)[0]
 
 	# =====================================================================
+	# 6. PREVIOUS PERIOD (same length, immediately before) - for the
+	#    "vs previous" change shown on the headline tiles. Two cheap scans.
+	# =====================================================================
+	span = date_diff(getdate(to_date), getdate(from_date)) + 1
+	prev_t = add_days(getdate(from_date), -1)
+	prev_f = add_days(prev_t, -(span - 1))
+	pq = {"company": company, "f": prev_f, "t": prev_t}
+	prev_sales = frappe.db.sql(
+		"""SELECT SUM(base_net_total) FROM `tabSales Invoice`
+		   WHERE docstatus = 1 AND company = %(company)s AND status != 'Internal Transfer'
+		     AND posting_date BETWEEN %(f)s AND %(t)s""", pq)[0][0]
+	prev_pe = frappe.db.sql(
+		"""SELECT
+			SUM(CASE WHEN payment_type = 'Receive' THEN base_received_amount ELSE 0 END) AS recv,
+			SUM(CASE WHEN payment_type = 'Pay'     THEN base_paid_amount     ELSE 0 END) AS pay
+		   FROM `tabPayment Entry`
+		   WHERE docstatus = 1 AND company = %(company)s
+		     AND posting_date BETWEEN %(f)s AND %(t)s""", pq, as_dict=True)[0]
+
+	# =====================================================================
 	# SLOW (cached): balances, stock, FY, AR/AP ageing, trends, alerts
 	# =====================================================================
 	slow = _get_slow_block(company, str(to_date), refresh=refresh)
@@ -473,6 +654,22 @@ def get_dashboard_data(from_date, to_date, company=None, refresh=0):
 		"company": company,
 		"as_of": str(to_date),
 		"cached": bool(not refresh),
+		"computed_at": slow.get("computed_at"),
+		"from_date": str(from_date),
+		"totals": {
+			"received": round(flt(pe.recv_total), 2),
+			"paid": round(flt(pe.pay_total), 2),
+		},
+		"previous": {
+			"from_date": str(prev_f),
+			"to_date": str(prev_t),
+			"sales": round(flt(prev_sales), 2),
+			"received": round(flt(prev_pe.recv), 2),
+			"paid": round(flt(prev_pe.pay), 2),
+		},
+		"pl": slow.get("pl"),
+		"monthly": slow.get("monthly"),
+		"warehouse_stock": slow.get("warehouses"),
 		"flow": {
 			"outgoing_bill": round(flt(si.outgoing_bill), 2),
 			"sales_return_count": int(flt(si.return_count)),
