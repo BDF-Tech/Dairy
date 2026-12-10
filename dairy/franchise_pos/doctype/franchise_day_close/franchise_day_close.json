@@ -12,6 +12,11 @@
   "get_stock",
   "sb_items",
   "items",
+  "sb_missed",
+  "missed_payment_mode",
+  "cb_missed",
+  "missed_amount",
+  "missed_bill",
   "sb_sales",
   "bill_count",
   "total_sales",
@@ -98,6 +103,38 @@
    "fieldtype": "Table",
    "label": "Items",
    "options": "Franchise Day Close Item"
+  },
+  {
+   "fieldname": "sb_missed",
+   "fieldtype": "Section Break",
+   "label": "Sold without Bill"
+  },
+  {
+   "fieldname": "missed_payment_mode",
+   "fieldtype": "Select",
+   "label": "Paid By",
+   "options": "Cash\nUPI",
+   "default": "Cash",
+   "description": "How the buyers paid for the items sold without a bill"
+  },
+  {
+   "fieldname": "cb_missed",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "missed_amount",
+   "fieldtype": "Currency",
+   "label": "Sold without Bill (Rs.)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "missed_bill",
+   "fieldtype": "Link",
+   "label": "Bill Made",
+   "options": "Franchise Sale",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "sb_sales",
@@ -272,7 +309,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 10:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Day Close",

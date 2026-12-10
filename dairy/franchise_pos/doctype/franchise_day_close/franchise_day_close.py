@@ -8,6 +8,7 @@ from dairy.franchise_pos.stock import (
 	add_ledger_rows,
 	day_figures,
 	day_sales,
+	get_mrp,
 	item_doctype,
 	item_info,
 	last_closed_date,
@@ -20,8 +21,10 @@ from dairy.franchise_pos.stock import (
 
 
 class FranchiseDayClose(Document):
-	"""End of day for a franchise: opening / received / sold / closing per item, wastage, and the
-	counted stock. The counted closing becomes tomorrow's opening."""
+	"""End of day for a franchise: opening / received / sold / closing per item, wastage, sold without bill,
+	and the counted stock. The counted closing becomes tomorrow's opening.
+	Sold without bill: stock sold in the rush with no bill made. On submit one bill is made for it
+	("missed bills"), so it counts as a sale everywhere and its cash is expected in the drawer."""
 
 	def _validate_links(self):
 		# BDF item or the franchise's own item: set before Frappe checks the item links (insert checks them first)
@@ -57,7 +60,7 @@ class FranchiseDayClose(Document):
 		self.set_cash()
 
 	def set_figures(self):
-		"""System figures always come from the ledger; only Wastage and Counted Closing are the user's."""
+		"""System figures always come from the ledger; only Wastage, Sold without Bill and Counted Closing are the user's."""
 		entered = {d.item_code: d for d in self.items}
 		rows = day_figures(self.franchise, self.posting_date)
 		known = {r.item_code for r in rows}
@@ -76,7 +79,13 @@ class FranchiseDayClose(Document):
 			wastage = flt(old.wastage_qty) if old else 0
 			if wastage < 0:
 				frappe.throw(_("{0}: wastage cannot be negative.").format(r.item_name))
-			book = flt(r.expected_qty - wastage, 3)
+			missed = 0 if self.auto_closed or not old else flt(old.missed_qty, 6)
+			if missed < 0:
+				frappe.throw(_("{0}: sold without bill cannot be negative.").format(r.item_name))
+			if missed > flt(r.expected_qty - wastage, 6) + 0.0001:
+				frappe.throw(_("{0}: sold without bill ({1}) is more than the stock left after wastage ({2}).").format(
+					r.item_name, flt(missed, 3), flt(r.expected_qty - wastage, 3)))
+			book = flt(r.expected_qty - wastage - missed, 3)
 			# not counted = taken as equal to the book
 			actual = flt(old.actual_qty) if old and old.actual_qty is not None else book
 			if actual < 0:
@@ -85,16 +94,31 @@ class FranchiseDayClose(Document):
 				"item_code": r.item_code, "item_doctype": r.get("item_doctype") or "Item", "item_name": r.item_name,
 				"uom": r.uom, "opening_qty": r.opening_qty, "received_qty": r.received_qty, "sold_qty": r.sold_qty,
 				"returned_qty": r.returned_qty, "expected_qty": r.expected_qty,
-				"wastage_qty": wastage, "actual_qty": actual, "difference_qty": flt(actual - book, 3),
+				"wastage_qty": wastage, "missed_qty": missed, "actual_qty": actual, "difference_qty": flt(actual - book, 3),
 			})
 		self.update(day_sales(self.franchise, self.posting_date))
+		self.set_missed_amount()
+
+	def set_missed_amount(self):
+		"""Value at MRP of the stock sold without bill: the bill made on submit (no discount)."""
+		if self.missed_bill:
+			return  # already made: its value is in the day's sales
+		missed = [d for d in self.items if flt(d.missed_qty)]
+		rates = get_mrp([d.item_code for d in missed], self.posting_date) if missed else {}
+		for d in missed:
+			if not flt(rates.get(d.item_code)):
+				frappe.throw(_("{0}: MRP is not set, so it cannot be billed as sold without bill.").format(d.item_name))
+		self.missed_payment_mode = self.missed_payment_mode or "Cash"
+		self.missed_amount = flt(sum(flt(flt(d.missed_qty) * flt(rates.get(d.item_code)), 2) for d in missed), 2)
 
 	def set_cash(self):
 		"""Cash in the drawer: yesterday's cash left (or a recount of today) + today's cash sales = expected. The franchise counts the
 		cash, says what it took out (bank deposit / owner), and the rest is tomorrow's opening cash."""
 		# yesterday's cash left, or the cash counted by a Franchise Reconciliation of this day
 		self.opening_cash = opening_cash(self.franchise, self.posting_date, exclude=self.name)
-		self.expected_cash = flt(self.opening_cash + flt(self.cash_sales), 2)
+		# sold without bill for cash: the money is in the drawer, the bill is made on submit
+		unbilled = flt(self.missed_amount) if self.missed_payment_mode == "Cash" and not self.missed_bill else 0
+		self.expected_cash = flt(self.opening_cash + flt(self.cash_sales) + unbilled, 2)
 		if self.auto_closed:
 			# nobody counted: take the book figure, take nothing out
 			self.counted_cash, self.cash_handed_over = self.expected_cash, 0
@@ -111,6 +135,29 @@ class FranchiseDayClose(Document):
 			frappe.throw(_("Cash is {0} by {1}. Write the reason for the difference.").format(
 				_("short") if self.cash_difference < 0 else _("extra"), abs(self.cash_difference)),
 				title=_("Cash difference"))
+
+	def before_submit(self):
+		self.make_missed_bill()
+
+	def make_missed_bill(self):
+		"""One bill for everything sold without bill, at MRP, on this day. Made before the day is marked closed
+		(a closed day takes no bills). It moves the stock (Sale) and the day's sales and cash like any bill."""
+		missed = [d for d in self.items if flt(d.missed_qty)]
+		if not missed or self.missed_bill:
+			return
+		bill = frappe.get_doc({
+			"doctype": "Franchise Sale", "franchise": self.franchise, "posting_date": self.posting_date,
+			"posting_time": "23:59:00", "payment_mode": self.missed_payment_mode or "Cash",
+			"source": self.source or "Desk", "missed_bills": 1, "buyer_name": _("Sold without bill"),
+			"remarks": _("Sold without bill during the day, billed at Day Close."),
+			"items": [{"item_code": d.item_code, "qty": flt(d.missed_qty)} for d in missed],
+		})
+		bill.insert()
+		bill.submit()
+		self.missed_bill, self.missed_amount = bill.name, bill.grand_total
+		# the day's sales and cash now include the bill
+		self.update(day_sales(self.franchise, self.posting_date))
+		self.set_cash()
 
 	def on_submit(self):
 		rows = []
@@ -134,6 +181,9 @@ class FranchiseDayClose(Document):
 
 	def on_cancel(self):
 		remove_ledger_rows(self.doctype, self.name)
+		# the day is open again: its missed-bills bill goes with this Day Close
+		if self.missed_bill and frappe.db.get_value("Franchise Sale", self.missed_bill, "docstatus") == 1:
+			frappe.get_doc("Franchise Sale", self.missed_bill).cancel()
 
 	@frappe.whitelist()
 	def get_stock(self):
