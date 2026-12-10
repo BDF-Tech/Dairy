@@ -8,6 +8,10 @@
   "allow_negative_stock",
   "cb1",
   "bill_footer",
+  "sb_bill_logo",
+  "print_logo",
+  "cb_bill_logo",
+  "bill_logo",
   "sb_delivery",
   "confirm_deliveries",
   "cb_delivery",
@@ -50,6 +54,29 @@
    "fieldtype": "Small Text",
    "label": "Bill Footer",
    "default": "Thank you. Visit again."
+  },
+  {
+   "fieldname": "sb_bill_logo",
+   "fieldtype": "Section Break",
+   "label": "Bill Logo"
+  },
+  {
+   "fieldname": "print_logo",
+   "fieldtype": "Check",
+   "label": "Print logo on bills",
+   "default": "1",
+   "description": "Printed at the top of every POS bill on the receipt printer."
+  },
+  {
+   "fieldname": "cb_bill_logo",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bill_logo",
+   "fieldtype": "Attach Image",
+   "label": "Bill Logo",
+   "depends_on": "print_logo",
+   "description": "Leave empty to print the BDF logo. A black & white image prints best (thermal printers have no colour)."
   },
   {
    "fieldname": "sb_close",
@@ -146,7 +173,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 10:05:00.000000",
+ "modified": "2026-12-07 16:49:16.550940",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise POS Settings",

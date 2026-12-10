@@ -14,6 +14,7 @@
   "returned_qty",
   "expected_qty",
   "wastage_qty",
+  "missed_qty",
   "actual_qty",
   "difference_qty"
  ],
@@ -89,6 +90,15 @@
    "columns": 1
   },
   {
+   "fieldname": "missed_qty",
+   "fieldtype": "Float",
+   "label": "Sold without Bill",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1,
+   "description": "Sold in the rush, no bill made. A bill is made for it when the day closes."
+  },
+  {
    "fieldname": "actual_qty",
    "fieldtype": "Float",
    "label": "Counted Closing",
@@ -116,7 +126,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 10:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Day Close Item",
