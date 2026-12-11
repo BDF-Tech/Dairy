@@ -1,0 +1,952 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "autoname": "T-IN-.####",
+ "creation": "2024-10-27 08:29:44.750913",
+ "default_view": "List",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "inward_type",
+  "column_break_inwtype",
+  "supplier",
+  "column_break_inwsup",
+  "purchase_invoice",
+  "section_break_zyir",
+  "from_date",
+  "dcs",
+  "column_break_sqaaa",
+  "to_date",
+  "vehicle_number",
+  "column_break_5iqml",
+  "from_shift",
+  "driver",
+  "column_break_2fuve",
+  "to_shift",
+  "challan_number",
+  "column_break_cfsjz",
+  "milk_type",
+  "tanker_inward_date",
+  "cp_collection",
+  "section_break_r8jr5",
+  "milk_received_from_dcs",
+  "milk_from_cp_tanker_section",
+  "get_cp_tanker_inwards",
+  "milk_received_from_cp_tanker",
+  "section_break_gluu",
+  "total_qty_in_kg1",
+  "column_break_lcsh",
+  "total_qty_in_litre1",
+  "column_break_mjxm",
+  "fat1",
+  "column_break_hglh",
+  "snf1",
+  "column_break_wirx",
+  "kg_fat1",
+  "column_break_iyrj",
+  "kg_snf1",
+  "section_break_sq2be",
+  "total_qty_in_liter",
+  "column_break_k1gjc",
+  "total_qty_in_kg",
+  "column_break_zab9a",
+  "fat",
+  "column_break_qynk2",
+  "snf",
+  "column_break_okvu8",
+  "kg_fat",
+  "column_break_jecfm",
+  "kg_snf",
+  "amount_summary_section",
+  "amount_summary",
+  "rates_and_amounts_section",
+  "fat_rate",
+  "snf_rate",
+  "rate_source",
+  "column_break_amt1",
+  "collected_amount",
+  "cp_amount",
+  "depot_sale_amount",
+  "depot_return_amount",
+  "column_break_amt2",
+  "expected_amount",
+  "received_amount",
+  "column_break_amt3",
+  "diff_fat_amount",
+  "diff_snf_amount",
+  "difference_amount",
+  "column_break_amt4",
+  "loss_tolerance",
+  "loss_above_tolerance",
+  "section_break_ovyj",
+  "column_break_ishp",
+  "si_qty_in_kg",
+  "column_break_dwmf",
+  "si_qty_in_liter",
+  "column_break_bixw",
+  "si_fat",
+  "column_break_fkfm",
+  "si_snf",
+  "column_break_hepd",
+  "si_kg_fat",
+  "column_break_pmug",
+  "si_kg_snf",
+  "milk_sales_return_depo_section",
+  "column_break_maab",
+  "sr_qty_in_kg",
+  "column_break_emyg",
+  "sr_qty_in_liter",
+  "column_break_uywr",
+  "sr_fat",
+  "column_break_tzfq",
+  "sr_snf",
+  "column_break_qykp",
+  "sr_kg_fat",
+  "column_break_qxar",
+  "sr_kg_snf",
+  "bulk_inward_section",
+  "bulk_qty_in_kg",
+  "column_break_bulk1",
+  "bulk_qty_in_litre",
+  "column_break_bulk2",
+  "bulk_fat",
+  "column_break_bulk3",
+  "bulk_snf",
+  "column_break_bulk4",
+  "bulk_kg_fat",
+  "column_break_bulk5",
+  "bulk_kg_snf",
+  "column_break_bulk6",
+  "column_break_bulk7",
+  "section_break_utmo",
+  "bulk_rate",
+  "cost_center",
+  "section_break_7yqb1",
+  "get_sales_summary",
+  "milk_sales_summary",
+  "milk_received_from_tanker",
+  "tanker_inward_quality_testing",
+  "difference_of_dcs_and_tanker_milk_received",
+  "warhouse_section",
+  "tanker_warehouse",
+  "plant_warehouse",
+  "column_break_qjwg",
+  "excess_warehouse",
+  "loss_warehouse",
+  "column_break_sd49w",
+  "si_dcs",
+  "sales_item",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "from_date",
+   "fieldtype": "Date",
+   "label": "From Date"
+  },
+  {
+   "fieldname": "column_break_sqaaa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "to_date",
+   "fieldtype": "Date",
+   "label": "To Date"
+  },
+  {
+   "fieldname": "column_break_5iqml",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "from_shift",
+   "fieldtype": "Select",
+   "label": "From Shift",
+   "options": "\nMorning\nEvening"
+  },
+  {
+   "fieldname": "column_break_2fuve",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "to_shift",
+   "fieldtype": "Select",
+   "label": "To Shift",
+   "options": "\nMorning\nEvening"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "section_break_r8jr5",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "milk_received_from_dcs",
+   "fieldtype": "Table",
+   "label": "Milk Received From DCS",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Milk Received From DCS"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "milk_received_from_tanker",
+   "fieldtype": "Table",
+   "label": "Milk Received From Tanker",
+   "options": "Milk Received From Tanker"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "difference_of_dcs_and_tanker_milk_received",
+   "fieldtype": "Table",
+   "label": "Difference of DCS and Tanker Milk Received",
+   "options": "Difference of DCS and Tanker Milk Received"
+  },
+  {
+   "fieldname": "warhouse_section",
+   "fieldtype": "Section Break",
+   "label": "Warhouse"
+  },
+  {
+   "default": "Tanker - BDF",
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "tanker_warehouse",
+   "fieldtype": "Link",
+   "label": "Tanker Warehouse",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_sd49w",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Dairy Section (Milk) - BDF",
+   "fieldname": "plant_warehouse",
+   "fieldtype": "Link",
+   "label": "Plant Warehouse",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_cfsjz",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Cow",
+   "fieldname": "milk_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Milk Type",
+   "options": "Cow\nBuffalo\nMix",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "dcs",
+   "fieldtype": "Link",
+   "label": "DCS",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "vehicle_number",
+   "fieldtype": "Link",
+   "label": "Vehicle Number",
+   "options": "Vehicle"
+  },
+  {
+   "fieldname": "driver",
+   "fieldtype": "Link",
+   "label": "Driver",
+   "options": "Driver"
+  },
+  {
+   "fieldname": "challan_number",
+   "fieldtype": "Data",
+   "label": "Challan Number"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "section_break_sq2be",
+   "fieldtype": "Section Break",
+   "label": "Total DCS + CP"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_qty_in_liter",
+   "fieldtype": "Float",
+   "label": "Total Qty in Litre",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_k1gjc",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Total Qty in KG",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_zab9a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "fat",
+   "fieldtype": "Float",
+   "label": "FAT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_qynk2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "snf",
+   "fieldtype": "Float",
+   "label": "SNF",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_okvu8",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "kg_fat",
+   "fieldtype": "Float",
+   "label": "KG FAT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_jecfm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "kg_snf",
+   "fieldtype": "Float",
+   "label": "KG SNF",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_summary_section",
+   "fieldtype": "Section Break",
+   "label": "Milk Value Summary",
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'"
+  },
+  {
+   "fieldname": "amount_summary",
+   "fieldtype": "HTML",
+   "label": "Amount Summary"
+  },
+  {
+   "fieldname": "rates_and_amounts_section",
+   "fieldtype": "Section Break",
+   "label": "Rates and Amounts",
+   "collapsible": 1,
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'"
+  },
+  {
+   "fieldname": "fat_rate",
+   "fieldtype": "Currency",
+   "label": "FAT Rate (per KG FAT)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "snf_rate",
+   "fieldtype": "Currency",
+   "label": "SNF Rate (per KG SNF)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rate_source",
+   "fieldtype": "Data",
+   "label": "Rate Source",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_amt1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "collected_amount",
+   "fieldtype": "Currency",
+   "label": "Collected Amount (Paid to Farmers)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cp_amount",
+   "fieldtype": "Currency",
+   "label": "CP Tanker Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "depot_sale_amount",
+   "fieldtype": "Currency",
+   "label": "Depot Sale Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "depot_return_amount",
+   "fieldtype": "Currency",
+   "label": "Depot Return Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_amt2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "expected_amount",
+   "fieldtype": "Currency",
+   "label": "Expected Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "received_amount",
+   "fieldtype": "Currency",
+   "label": "Received Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_amt3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "diff_fat_amount",
+   "fieldtype": "Currency",
+   "label": "Difference FAT Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "diff_snf_amount",
+   "fieldtype": "Currency",
+   "label": "Difference SNF Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "difference_amount",
+   "fieldtype": "Currency",
+   "label": "Difference Amount",
+   "read_only": 1,
+   "in_list_view": 0,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_amt4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "loss_tolerance",
+   "fieldtype": "Percent",
+   "label": "Loss Tolerance (% of KG FAT)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "loss_above_tolerance",
+   "fieldtype": "Check",
+   "label": "Loss Above Tolerance",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_break_7yqb1",
+   "fieldtype": "Section Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "tanker_inward_date",
+   "fieldtype": "Date",
+   "label": "Tanker Inward Date",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "tanker_inward_quality_testing",
+   "fieldtype": "Table",
+   "label": "Tanker Inward Quality Testing",
+   "options": "Tanker Inward Quality Testing"
+  },
+  {
+   "default": "Tanker Loss - BDF",
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "loss_warehouse",
+   "fieldtype": "Link",
+   "label": "Loss Warehouse",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Tanker Inward",
+   "print_hide": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "section_break_zyir",
+   "fieldtype": "Section Break"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "section_break_ovyj",
+   "fieldtype": "Section Break",
+   "label": "Milk Sales In Depo"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "si_dcs",
+   "fieldtype": "Link",
+   "label": "Sales Warehouse",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_dwmf",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "si_qty_in_liter",
+   "fieldtype": "Float",
+   "label": "Qty (Litre)",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_bixw",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "si_fat",
+   "fieldtype": "Float",
+   "label": "FAT",
+   "precision": "2"
+  },
+  {
+   "fieldname": "si_snf",
+   "fieldtype": "Float",
+   "label": "SNF",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_fkfm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "si_kg_fat",
+   "fieldtype": "Float",
+   "label": "KG FAT ",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "si_kg_snf",
+   "fieldtype": "Float",
+   "label": "KG SNF",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "milk_sales_return_depo_section",
+   "fieldtype": "Section Break",
+   "label": "Milk Sales Return Depo"
+  },
+  {
+   "fieldname": "column_break_emyg",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sr_qty_in_liter",
+   "fieldtype": "Float",
+   "label": "Qty (Litre)",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sr_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Qty (KG)"
+  },
+  {
+   "fieldname": "column_break_uywr",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sr_fat",
+   "fieldtype": "Float",
+   "label": "FAT",
+   "precision": "2"
+  },
+  {
+   "fieldname": "sr_snf",
+   "fieldtype": "Float",
+   "label": "SNF",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_qykp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sr_kg_fat",
+   "fieldtype": "Float",
+   "label": "KG FAT",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sr_kg_snf",
+   "fieldtype": "Float",
+   "label": "KG SNF",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "si_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Qty (KG)",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_ishp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_maab",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "excess_warehouse",
+   "fieldtype": "Link",
+   "label": "Excess Warehouse",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "column_break_tzfq",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_qxar",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_qjwg",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "milk_sales_summary",
+   "fieldtype": "Long Text",
+   "label": "Milk Sales Summary",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "get_sales_summary",
+   "fieldtype": "Button",
+   "label": "Get Sales Summary"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "fieldname": "sales_item",
+   "fieldtype": "Link",
+   "label": "Sales Item",
+   "mandatory_depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "options": "Item"
+  },
+  {
+   "fieldname": "column_break_hepd",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_break_pmug",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "milk_received_from_cp_tanker",
+   "fieldtype": "Table",
+   "label": "Milk Received From CP tanker",
+   "options": "Other Inward"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward' && !doc.cp_collection",
+   "fieldname": "milk_from_cp_tanker_section",
+   "fieldtype": "Section Break",
+   "label": "Milk from CP Tanker"
+  },
+  {
+   "depends_on": "eval:doc.inward_type!='Bulk Inward' && !doc.cp_collection",
+   "fieldname": "section_break_gluu",
+   "fieldtype": "Section Break",
+   "label": "Total MIlk from CP Tanker"
+  },
+  {
+   "fieldname": "total_qty_in_kg1",
+   "fieldtype": "Float",
+   "label": "Total Qty in KG",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_lcsh",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "total_qty_in_litre1",
+   "fieldtype": "Float",
+   "label": "Total Qty in Litre",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_mjxm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fat1",
+   "fieldtype": "Float",
+   "label": "FAT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_hglh",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "snf1",
+   "fieldtype": "Float",
+   "label": "SNF",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_wirx",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kg_fat1",
+   "fieldtype": "Float",
+   "label": "KG FAT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_iyrj",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kg_snf1",
+   "fieldtype": "Float",
+   "label": "KG SNF",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.inward_type!='Bulk Inward'",
+   "description": "Set automatically from the DCS warehouse's CP Warehouse checkbox",
+   "fetch_from": "dcs.custom_cp_warehouse",
+   "fieldname": "cp_collection",
+   "fieldtype": "Check",
+   "label": "CP Collection",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:!doc.cp_collection && doc.docstatus === 0",
+   "fieldname": "get_cp_tanker_inwards",
+   "fieldtype": "Button",
+   "label": "Get CP Tanker Inwards"
+  },
+  {
+   "default": "Own Collection",
+   "fieldname": "inward_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Inward Type",
+   "options": "Own Collection\nBulk Inward",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_inwtype",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.inward_type=='Bulk Inward'",
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Supplier",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'",
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "column_break_inwsup",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.purchase_invoice",
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "no_copy": 1,
+   "options": "Purchase Invoice",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.inward_type=='Bulk Inward'",
+   "fieldname": "bulk_inward_section",
+   "fieldtype": "Section Break",
+   "label": "Bulk Inward Milk"
+  },
+  {
+   "fieldname": "bulk_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Qty in KG",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "column_break_bulk1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_qty_in_litre",
+   "fieldtype": "Float",
+   "label": "Qty in Litre",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_bulk2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_fat",
+   "fieldtype": "Float",
+   "label": "FAT",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "column_break_bulk3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_snf",
+   "fieldtype": "Float",
+   "label": "SNF",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "column_break_bulk4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_kg_fat",
+   "fieldtype": "Float",
+   "label": "KG FAT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_bulk5",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_kg_snf",
+   "fieldtype": "Float",
+   "label": "KG SNF",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_bulk6",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "description": "Dummy rate for the draft Purchase Invoice. Accounts set the real rate on the Purchase Invoice.",
+   "fieldname": "bulk_rate",
+   "fieldtype": "Currency",
+   "label": "Rate per KG"
+  },
+  {
+   "fieldname": "column_break_bulk7",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "BDF PLANT COST - BDF",
+   "description": "Used on the Purchase Invoice",
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "section_break_utmo",
+   "fieldtype": "Section Break"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [
+  {
+   "link_doctype": "Stock Entry",
+   "link_fieldname": "custom_tanker_inward"
+  },
+  {
+   "link_doctype": "Purchase Invoice",
+   "link_fieldname": "custom_tanker_inward"
+  }
+ ],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "sanskar@bastardairyfarm.com",
+ "module": "Milk Entry",
+ "name": "Tanker Inward",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

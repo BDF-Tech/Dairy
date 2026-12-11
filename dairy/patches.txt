@@ -16,3 +16,5 @@ dairy.patches.v1_0.setup_franchise_reorder
 dairy.patches.v1_0.setup_franchise_delivery_cash
 dairy.patches.v1_0.setup_customer_order_shift
 dairy.patches.v1_0.franchise_pos_own_items_discount
+dairy.patches.v1_0.tanker_inward_amounts
+dairy.patches.v1_0.tanker_inward_summary_no_total_row
