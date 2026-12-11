@@ -11,10 +11,27 @@ def kg_to_litre(kg):
 	return flt(kg) / KG_PER_LITRE
 
 
-def get_milk_rate(dcs, milk_type, date):
+def get_milk_rate(dcs, milk_type, date, bmc=None):
 	"""FAT and SNF rate per KG for valuing milk at a DCS on a date.
-	The DCS's latest submitted simplified Milk Rate, else the defaults in Farmer Incentive Settings.
-	Returns (fat_rate, snf_rate, source)."""
+	The DCS's latest submitted simplified Milk Rate, else (for a CP) the rate of the BMC it delivers to,
+	else the defaults in Farmer Incentive Settings. Returns (fat_rate, snf_rate, source)."""
+	rate = _get_simplified_rate(dcs, milk_type, date)
+	if rate:
+		return flt(rate.fat_rate_in_kg), flt(rate.snf_rate_in_kg), rate.name
+
+	rate = _get_simplified_rate(bmc, milk_type, date) if bmc else None
+	if rate:
+		return flt(rate.fat_rate_in_kg), flt(rate.snf_rate_in_kg), f"{rate.name} (BMC rate)"
+
+	settings = frappe.get_cached_doc("Farmer Incentive Settings")
+	fat_rate = flt(settings.get("default_fat_rate_per_kg"))
+	snf_rate = flt(settings.get("default_snf_rate_per_kg"))
+	if fat_rate or snf_rate:
+		return fat_rate, snf_rate, "Default (Farmer Incentive Settings)"
+	return 0, 0, "No rate"
+
+
+def _get_simplified_rate(warehouse, milk_type, date):
 	rate = frappe.db.sql(
 		"""
 		SELECT mr.name, mr.fat_rate_in_kg, mr.snf_rate_in_kg
@@ -28,18 +45,33 @@ def get_milk_rate(dcs, milk_type, date):
 		ORDER BY mr.effective_date DESC, mr.creation DESC
 		LIMIT 1
 		""",
-		(milk_type, date, dcs),
+		(milk_type, date, warehouse),
 		as_dict=True,
 	)
-	if rate:
-		return flt(rate[0].fat_rate_in_kg), flt(rate[0].snf_rate_in_kg), rate[0].name
+	return rate[0] if rate else None
 
-	settings = frappe.get_cached_doc("Farmer Incentive Settings")
-	fat_rate = flt(settings.get("default_fat_rate_per_kg"))
-	snf_rate = flt(settings.get("default_snf_rate_per_kg"))
-	if fat_rate or snf_rate:
-		return fat_rate, snf_rate, "Default (Farmer Incentive Settings)"
-	return 0, 0, "No rate"
+
+def get_cp_difference(tanker_inwards):
+	"""Milk gained or lost between the CPs and the BMC: the differences of the CP Tanker Inwards, each counted once."""
+	total = frappe._dict(kg=0, kg_fat=0, kg_snf=0, amount=0)
+	tanker_inwards = tuple({name for name in tanker_inwards if name})
+	if not tanker_inwards:
+		return total
+	quantity = frappe.db.sql(
+		"""
+		SELECT SUM(qty_in_kg) AS kg, SUM(kg_fat) AS kg_fat, SUM(kg_snf) AS kg_snf
+		FROM `tabDifference of DCS and Tanker Milk Received`
+		WHERE parent IN %s AND parenttype = 'Tanker Inward'
+			AND parentfield = 'difference_of_dcs_and_tanker_milk_received'
+		""",
+		(tanker_inwards,),
+		as_dict=True,
+	)[0]
+	total.update({key: flt(value) for key, value in quantity.items()})
+	total.amount = flt(
+		frappe.db.sql("SELECT SUM(difference_amount) FROM `tabTanker Inward` WHERE name IN %s", (tanker_inwards,))[0][0]
+	)
+	return total
 
 
 def get_loss_tolerance():
@@ -444,7 +476,9 @@ class TankerInward(Document):
 			row.amount = cp_amount * flt(row.qty_in_kg) / cp_kg if cp_kg else 0
 
 		rate_date = self.tanker_inward_date or self.to_date or frappe.utils.today()
-		self.fat_rate, self.snf_rate, self.rate_source = get_milk_rate(self.dcs, self.milk_type, rate_date)
+		self.fat_rate, self.snf_rate, self.rate_source = get_milk_rate(
+			self.dcs, self.milk_type, rate_date, bmc=self.plant_warehouse if self.cp_collection else None
+		)
 
 		def value(kg_fat, kg_snf):
 			return flt(kg_fat) * flt(self.fat_rate) + flt(kg_snf) * flt(self.snf_rate)
@@ -464,6 +498,14 @@ class TankerInward(Document):
 		self.diff_snf_amount = diff_kg_snf * flt(self.snf_rate)
 		self.difference_amount = flt(self.diff_fat_amount) + flt(self.diff_snf_amount)
 		self.received_amount = flt(self.expected_amount) + flt(self.difference_amount)
+
+		# Loss before the milk reached this BMC, from the CP Tanker Inwards picked here
+		cp_diff = get_cp_difference([row.tanker_id for row in self.milk_received_from_cp_tanker])
+		self.cp_diff_kg = cp_diff.kg
+		self.cp_diff_kg_fat = cp_diff.kg_fat
+		self.cp_diff_kg_snf = cp_diff.kg_snf
+		self.cp_diff_amount = cp_diff.amount
+		self.total_difference_amount = flt(self.cp_diff_amount) + flt(self.difference_amount)
 
 		# Tolerance is on KG FAT: loss beyond tolerance % of the expected KG FAT
 		expected_kg_fat = flt(self.kg_fat) - flt(self.si_kg_fat) + flt(self.sr_kg_fat)
@@ -904,7 +946,8 @@ def get_cp_tanker_inwards(from_date, to_date, bmc_warehouse, milk_type, current_
 AMOUNT_FIELDS = (
 	"fat_rate", "snf_rate", "rate_source", "collected_amount", "cp_amount", "depot_sale_amount",
 	"depot_return_amount", "expected_amount", "received_amount", "diff_fat_amount", "diff_snf_amount",
-	"difference_amount", "loss_tolerance", "loss_above_tolerance",
+	"difference_amount", "loss_tolerance", "loss_above_tolerance", "cp_diff_kg", "cp_diff_kg_fat",
+	"cp_diff_kg_snf", "cp_diff_amount", "total_difference_amount",
 )
 
 

@@ -79,6 +79,14 @@
   "column_break_amt4",
   "loss_tolerance",
   "loss_above_tolerance",
+  "cp_diff_section",
+  "cp_diff_kg",
+  "column_break_cpd1",
+  "cp_diff_kg_fat",
+  "cp_diff_kg_snf",
+  "column_break_cpd2",
+  "cp_diff_amount",
+  "total_difference_amount",
   "section_break_ovyj",
   "column_break_ishp",
   "si_qty_in_kg",
@@ -472,6 +480,56 @@
    "label": "Loss Above Tolerance",
    "read_only": 1,
    "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cp_diff_section",
+   "fieldtype": "Section Break",
+   "label": "CP to BMC Loss",
+   "collapsible": 1,
+   "depends_on": "eval:doc.inward_type!='Bulk Inward' && !doc.cp_collection"
+  },
+  {
+   "fieldname": "cp_diff_kg",
+   "fieldtype": "Float",
+   "label": "CP to BMC Difference KG",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_cpd1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cp_diff_kg_fat",
+   "fieldtype": "Float",
+   "label": "CP to BMC Difference KG FAT",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cp_diff_kg_snf",
+   "fieldtype": "Float",
+   "label": "CP to BMC Difference KG SNF",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_cpd2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cp_diff_amount",
+   "fieldtype": "Currency",
+   "label": "CP to BMC Difference Amount",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "total_difference_amount",
+   "fieldtype": "Currency",
+   "label": "Total Difference Amount",
+   "read_only": 1,
    "no_copy": 1
   },
   {
@@ -925,7 +983,7 @@
    "link_fieldname": "custom_tanker_inward"
   }
  ],
- "modified": "2026-12-10 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "sanskar@bastardairyfarm.com",
  "module": "Milk Entry",
  "name": "Tanker Inward",

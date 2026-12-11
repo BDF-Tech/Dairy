@@ -24,7 +24,7 @@ frappe.query_reports["Tanker Inward Summary"] = {
 		value = default_formatter(value, row, column, data);
 		if (!data) return value;
 
-		const signed = column.fieldname.startsWith("diff_");
+		const signed = /^(cp_|total_)?diff_/.test(column.fieldname);
 		if (signed && flt(data[column.fieldname]) < 0) {
 			value = `<span style="color: var(--red-600);">${value}</span>`;
 		} else if (signed && flt(data[column.fieldname]) > 0) {

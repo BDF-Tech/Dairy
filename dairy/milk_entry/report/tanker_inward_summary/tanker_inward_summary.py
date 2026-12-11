@@ -10,6 +10,7 @@ STAGES = ("collected", "expected", "received", "diff")
 SUM_FIELDS = (
 	[f"{s}_{f}" for s in STAGES for f in ("kg", "litre", "kg_fat", "kg_snf", "amount")]
 	+ ["depot_kg", "depot_amount", "diff_fat_amount", "diff_snf_amount"]
+	+ [f"{leg}_diff_{f}" for leg in ("cp", "total") for f in ("kg", "kg_fat", "kg_snf", "amount")]
 )
 
 
@@ -20,26 +21,34 @@ def execute(filters=None):
 
 	data = [make_row(inward) for inward in get_inwards(filters)]
 	totals = get_total_rows(data)
-	summary = get_report_summary(totals[0]) if totals else []
-	return get_columns(filters.show), data + totals, get_legend(), None, summary
+	summary = get_report_summary(totals[0], filters) if totals else []
+	message = (get_journey_table(totals[0], filters) if totals else "") + get_legend()
+	return get_columns(filters), data + totals, message, None, summary
+
+
+def get_leg(filters):
+	"""The journey of the inwards listed: CP Collection inwards take milk from a CP to the BMC."""
+	return _("CP → BMC") if filters.cp_collection else _("BMC → Plant")
 
 
 def get_legend():
 	"""Collapsed "How it is calculated" box shown above the report."""
 	rows = (
-		(_("Collected KG / KG FAT / KG SNF"), _("Milk Entries of the DCS + CP tankers")),
-		(_("Collected Amount (Paid)"), _("Milk Entry Total paid to farmers + value of CP tanker milk")),
+		(_("Collected KG / KG FAT / KG SNF"), _("Milk collected from farmers: Milk Entries of the DCS and of the CPs")),
+		(_("Collected Amount (Paid)"), _("Amount paid to farmers (Milk Entry Total) at the DCS and the CPs")),
 		(_("Depot Sale (net)"), _("Milk sold at the depot - milk returned. Amount = KG FAT x FAT Rate + KG SNF x SNF Rate")),
-		(_("Expected"), _("Collected - Depot Sale (net)")),
+		(_("CP → BMC gain / loss"), _("What the BMC received from the CPs - what the CPs collected, from the CP Tanker Inwards picked in this inward")),
+		(_("Expected"), _("Collected + CP → BMC gain / loss - Depot Sale (net)")),
 		(_("Received KG / KG FAT / KG SNF"), _("What was measured in the tanker")),
 		(_("FAT % / SNF %"), _("KG FAT / KG x 100 and KG SNF / KG x 100")),
-		(_("Diff KG"), _("Received KG - Expected KG")),
-		(_("Diff KG FAT"), _("Received KG FAT - Expected KG FAT")),
-		(_("Diff KG SNF"), _("Received KG SNF - Expected KG SNF")),
-		(_("Diff Amount"), _("Diff KG FAT x FAT Rate + Diff KG SNF x SNF Rate. Example: -1.2 x 375 + -1.2 x 250 = -750")),
-		(_("Received Amount (Balance)"), _("Expected Amount + Diff Amount")),
-		(_("FAT Rate / SNF Rate"), _("The DCS's Milk Rate, else the default rate in Farmer Incentive Settings. With no rate, Diff Amount is 0")),
-		(_("Loss Above Tolerance"), _("Yes when the KG FAT loss is more than the Loss Tolerance % of Expected KG FAT")),
+		(_("BMC → Plant KG"), _("Received KG - Expected KG")),
+		(_("BMC → Plant KG FAT"), _("Received KG FAT - Expected KG FAT")),
+		(_("BMC → Plant KG SNF"), _("Received KG SNF - Expected KG SNF")),
+		(_("Gain / Loss Amount"), _("Difference in KG FAT x FAT Rate + difference in KG SNF x SNF Rate. Example: -1.2 x 375 + -1.2 x 250 = -750")),
+		(_("Total"), _("CP → BMC gain / loss + BMC → Plant gain / loss")),
+		(_("Received Amount (Balance)"), _("Expected Amount + BMC → Plant amount")),
+		(_("FAT Rate / SNF Rate"), _("The DCS's Milk Rate, else (for a CP) the BMC's rate, else the default in Farmer Incentive Settings. With no rate, the amount is 0")),
+		(_("Loss Above Tolerance"), _("Yes when the KG FAT loss of this inward (not CP → BMC) is more than the Loss Tolerance % of Expected KG FAT")),
 		(_("Litre"), _("KG / 1.03")),
 	)
 	body = "".join(f"<tr><td><b>{label}</b></td><td>{meaning}</td></tr>" for label, meaning in rows)
@@ -50,21 +59,57 @@ def get_legend():
 	</details>"""
 
 
-def get_report_summary(total):
-	"""Cards above the report: what was collected, what went out or was lost, and the balance received.
-	Collected - Depot Sale + Difference = Balance Received."""
+def get_report_summary(total, filters):
+	"""Cards, in money: Collected - Depot Sale + each step's difference = Balance Received."""
 	sign = lambda value: "Green" if value >= 0 else "Red"
-	return [
-		{"label": _("Collected KG"), "value": round(total.collected_kg, 2), "datatype": "Float", "indicator": "Blue"},
-		{"label": _("Collected Amount (Paid)"), "value": total.collected_amount, "datatype": "Currency", "indicator": "Blue"},
-		{"label": _("Depot Sale (net) KG"), "value": round(total.depot_kg, 2), "datatype": "Float", "indicator": "Grey"},
-		{"label": _("Depot Sale (net) Amount"), "value": total.depot_amount, "datatype": "Currency", "indicator": "Grey"},
-		{"label": _("Gain / Loss KG"), "value": round(total.diff_kg, 2), "datatype": "Float", "indicator": sign(total.diff_kg)},
-		{"label": _("Gain / Loss KG FAT"), "value": round(total.diff_kg_fat, 3), "datatype": "Float", "indicator": sign(total.diff_kg_fat)},
-		{"label": _("Gain / Loss Amount"), "value": total.diff_amount, "datatype": "Currency", "indicator": sign(total.diff_amount)},
-		{"label": _("Balance Received KG"), "value": round(total.received_kg, 2), "datatype": "Float", "indicator": "Blue"},
-		{"label": _("Balance Received Amount"), "value": total.received_amount, "datatype": "Currency", "indicator": "Blue"},
+	card = lambda label, value, indicator: {"label": label, "value": value, "datatype": "Currency", "indicator": indicator}
+
+	cards = [
+		card(_("Collected Amount (Paid)"), total.collected_amount, "Blue"),
+		card(_("Depot Sale (net)"), total.depot_amount, "Grey"),
 	]
+	if not filters.cp_collection:
+		cards.append(card(_("CP → BMC Gain / Loss"), total.cp_diff_amount, sign(total.cp_diff_amount)))
+	cards.append(card(_("{0} Gain / Loss").format(get_leg(filters)), total.diff_amount, sign(total.diff_amount)))
+	if not filters.cp_collection:
+		cards.append(card(_("Total Gain / Loss"), total.total_diff_amount, sign(total.total_diff_amount)))
+	cards.append(card(_("Balance Received"), total.received_amount, "Blue"))
+	return cards
+
+
+def get_journey_table(total, filters):
+	"""How the collected milk became the balance, step by step, in KG, KG FAT, KG SNF and money."""
+	fields = ("kg", "kg_fat", "kg_snf", "amount")
+	stage = lambda prefix: [flt(total.get(f"{prefix}_{field}")) for field in fields]
+	collected, cp_diff, diff, received = stage("collected"), stage("cp_diff"), stage("diff"), stage("received")
+	# What is neither collected, lost nor received was sold at the depot
+	depot = [c + l + d - r for c, l, d, r in zip(collected, cp_diff, diff, received)]
+
+	rows = [(_("Collected from farmers"), collected, False)]
+	if not filters.cp_collection:
+		rows.append((_("CP → BMC gain / loss"), cp_diff, True))
+	if abs(depot[0]) > 0.005 or abs(depot[3]) > 0.005:
+		rows.append((_("Depot sale (less)"), [-value for value in depot], False))
+	rows.append((_("{0} gain / loss").format(get_leg(filters)), diff, True))
+	rows.append((_("Balance received"), received, False))
+	if not filters.cp_collection:
+		rows.append((_("Total gain / loss"), [a + b for a, b in zip(cp_diff, diff)], True))
+
+	def cell(value, signed, currency):
+		colour = ("var(--red-600)" if value < 0 else "var(--green-600)") if signed and round(value, 2) else "inherit"
+		text = frappe.utils.fmt_money(value, precision=2, currency=currency)
+		return f'<td class="text-right" style="color: {colour};">{text}</td>'
+
+	currency = frappe.db.get_default("currency")
+	body = "".join(
+		f"<tr><td><b>{label}</b></td>"
+		+ "".join(cell(value, signed, currency if field == "amount" else None) for field, value in zip(fields, values))
+		+ "</tr>"
+		for label, values, signed in rows
+	)
+	head = "".join(f'<th class="text-right">{label}</th>' for label in (_("KG"), _("KG FAT"), _("KG SNF"), _("Amount")))
+	return f"""<table class="table table-bordered table-sm" style="max-width: 900px;">
+		<thead><tr><th></th>{head}</tr></thead><tbody>{body}</tbody></table>"""
 
 
 def get_inwards(filters):
@@ -87,6 +132,11 @@ def get_inwards(filters):
 			ti.collected_amount, ti.cp_amount, ti.depot_sale_amount, ti.depot_return_amount,
 			ti.expected_amount, ti.received_amount,
 			ti.diff_fat_amount, ti.diff_snf_amount, ti.difference_amount, ti.loss_above_tolerance,
+			-- A CP inward is the CP to BMC step itself, so it has no earlier step
+			IF(ti.cp_collection = 1, 0, ti.cp_diff_kg) AS cp_diff_kg,
+			IF(ti.cp_collection = 1, 0, ti.cp_diff_kg_fat) AS cp_diff_kg_fat,
+			IF(ti.cp_collection = 1, 0, ti.cp_diff_kg_snf) AS cp_diff_kg_snf,
+			IF(ti.cp_collection = 1, 0, ti.cp_diff_amount) AS cp_diff_amount,
 			IFNULL(mrt.kg, 0) AS received_kg, IFNULL(mrt.kg_fat, 0) AS received_kg_fat,
 			IFNULL(mrt.kg_snf, 0) AS received_kg_snf,
 			IFNULL(d.kg, 0) AS diff_kg, IFNULL(d.kg_fat, 0) AS diff_kg_fat, IFNULL(d.kg_snf, 0) AS diff_kg_snf
@@ -119,11 +169,20 @@ def make_row(ti):
 		dcs=ti.dcs,
 		period=f"{frappe.format(ti.from_date, 'Date')} {ti.from_shift or ''} - "
 		f"{frappe.format(ti.to_date, 'Date')} {ti.to_shift or ''}",
-		# Collected = DCS milk + CP tankers (total_qty_in_kg already holds both)
-		collected_kg=flt(ti.total_qty_in_kg),
-		collected_kg_fat=flt(ti.kg_fat),
-		collected_kg_snf=flt(ti.kg_snf),
-		collected_amount=flt(ti.collected_amount) + flt(ti.cp_amount),
+		# Collected = DCS milk + CP milk as collected from farmers. The inward holds the CP milk
+		# as received at the BMC, so the CP to BMC difference is taken back out.
+		collected_kg=flt(ti.total_qty_in_kg) - flt(ti.cp_diff_kg),
+		collected_kg_fat=flt(ti.kg_fat) - flt(ti.cp_diff_kg_fat),
+		collected_kg_snf=flt(ti.kg_snf) - flt(ti.cp_diff_kg_snf),
+		collected_amount=flt(ti.collected_amount) + flt(ti.cp_amount) - flt(ti.cp_diff_amount),
+		cp_diff_kg=flt(ti.cp_diff_kg),
+		cp_diff_kg_fat=flt(ti.cp_diff_kg_fat),
+		cp_diff_kg_snf=flt(ti.cp_diff_kg_snf),
+		cp_diff_amount=flt(ti.cp_diff_amount),
+		total_diff_kg=flt(ti.cp_diff_kg) + flt(ti.diff_kg),
+		total_diff_kg_fat=flt(ti.cp_diff_kg_fat) + flt(ti.diff_kg_fat),
+		total_diff_kg_snf=flt(ti.cp_diff_kg_snf) + flt(ti.diff_kg_snf),
+		total_diff_amount=flt(ti.cp_diff_amount) + flt(ti.difference_amount),
 		depot_kg=depot_kg,
 		depot_amount=flt(ti.depot_sale_amount) - flt(ti.depot_return_amount),
 		expected_kg=flt(ti.total_qty_in_kg) - depot_kg,
@@ -164,7 +223,9 @@ def set_derived(row):
 	row.received_per_litre = row.received_amount / row.received_litre if row.received_litre else 0
 
 
-DIFF_SUM_FIELDS = ("diff_kg", "diff_litre", "diff_kg_fat", "diff_kg_snf", "diff_fat_amount", "diff_snf_amount", "diff_amount")
+DIFF_SUM_FIELDS = ("diff_kg", "diff_litre", "diff_kg_fat", "diff_kg_snf", "diff_fat_amount", "diff_snf_amount", "diff_amount",
+	"cp_diff_kg", "cp_diff_kg_fat", "cp_diff_kg_snf", "cp_diff_amount",
+	"total_diff_kg", "total_diff_kg_fat", "total_diff_kg_snf", "total_diff_amount")
 
 
 def get_total_rows(rows):
@@ -188,24 +249,42 @@ def get_total_rows(rows):
 
 
 # Columns shown in the Summary view, in this order; Detailed shows every column
-SUMMARY_COLUMNS = (
+SUMMARY_STAGES = (
 	"id", "date", "dcs",
 	"expected_kg", "expected_fat", "expected_snf",
 	"received_kg", "received_fat", "received_snf",
-	"diff_kg", "diff_kg_fat", "diff_kg_snf",
-	"collected_amount", "diff_amount", "loss_above_tolerance",
+)
+SUMMARY_COLUMNS = SUMMARY_STAGES + (
+	"cp_diff_kg_fat", "cp_diff_amount",
+	"diff_kg_fat", "diff_amount",
+	"total_diff_kg", "total_diff_kg_fat", "total_diff_amount", "loss_above_tolerance",
+)
+CP_SUMMARY_COLUMNS = SUMMARY_STAGES + (
+	"diff_kg", "diff_kg_fat", "diff_kg_snf", "collected_amount", "diff_amount", "loss_above_tolerance",
 )
 
 
-def get_columns(show=None):
-	columns = get_all_columns()
-	if show == "Detailed":
+def get_columns(filters):
+	columns = get_all_columns(get_leg(filters))
+	if filters.cp_collection:
+		# These inwards are the CP to BMC step themselves
+		columns = [c for c in columns if not c["fieldname"].startswith(("cp_diff_", "total_diff_"))]
+	if filters.show == "Detailed":
 		return columns
 	by_name = {c["fieldname"]: c for c in columns}
-	return [by_name[name] for name in SUMMARY_COLUMNS]
+	return [by_name[name] for name in (CP_SUMMARY_COLUMNS if filters.cp_collection else SUMMARY_COLUMNS)]
 
 
-def get_all_columns():
+def difference_columns(prefix, title):
+	return [
+		{"label": _("{0} KG").format(title), "fieldname": f"{prefix}_kg", "fieldtype": "Float", "precision": 2, "width": 150},
+		{"label": _("{0} KG FAT").format(title), "fieldname": f"{prefix}_kg_fat", "fieldtype": "Float", "precision": 3, "width": 180},
+		{"label": _("{0} KG SNF").format(title), "fieldname": f"{prefix}_kg_snf", "fieldtype": "Float", "precision": 3, "width": 180},
+		{"label": _("{0} Amount").format(title), "fieldname": f"{prefix}_amount", "fieldtype": "Currency", "width": 180},
+	]
+
+
+def get_all_columns(leg):
 	columns = [
 		{"label": _("Tanker Inward"), "fieldname": "id", "fieldtype": "Link", "options": "Tanker Inward", "width": 180},
 		{"label": _("Inward Date"), "fieldname": "date", "fieldtype": "Date", "width": 140},
@@ -237,14 +316,17 @@ def get_all_columns():
 		{"label": _("Received Per KG"), "fieldname": "received_per_kg", "fieldtype": "Currency", "width": 150},
 		{"label": _("Received Per Litre"), "fieldname": "received_per_litre", "fieldtype": "Currency", "width": 150},
 	]
-	columns += stage_columns("diff", _("Diff"))
+	columns += difference_columns("cp_diff", _("CP → BMC"))
+	columns += stage_columns("diff", leg)
 	columns += [
 		{"label": _("FAT Rate / KG"), "fieldname": "fat_rate", "fieldtype": "Currency", "width": 150},
 		{"label": _("SNF Rate / KG"), "fieldname": "snf_rate", "fieldtype": "Currency", "width": 150},
 		{"label": _("Rate Source"), "fieldname": "rate_source", "fieldtype": "Data", "width": 180},
-		{"label": _("Diff FAT Amount"), "fieldname": "diff_fat_amount", "fieldtype": "Currency", "width": 170},
-		{"label": _("Diff SNF Amount"), "fieldname": "diff_snf_amount", "fieldtype": "Currency", "width": 170},
-		{"label": _("Diff Amount"), "fieldname": "diff_amount", "fieldtype": "Currency", "width": 170},
+		{"label": _("{0} FAT Amount").format(leg), "fieldname": "diff_fat_amount", "fieldtype": "Currency", "width": 170},
+		{"label": _("{0} SNF Amount").format(leg), "fieldname": "diff_snf_amount", "fieldtype": "Currency", "width": 170},
+		{"label": _("{0} Amount").format(leg), "fieldname": "diff_amount", "fieldtype": "Currency", "width": 180},
 		{"label": _("Loss Above Tolerance"), "fieldname": "loss_above_tolerance", "fieldtype": "Int", "width": 150},
 	]
+	at = [c["fieldname"] for c in columns].index("loss_above_tolerance")
+	columns[at:at] = difference_columns("total_diff", _("Total"))
 	return columns

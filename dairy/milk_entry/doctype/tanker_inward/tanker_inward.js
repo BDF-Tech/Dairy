@@ -507,6 +507,15 @@ function render_amount_summary(frm) {
     if (ret.kg) rows.push(ret);
     rows.push(expected, received, diff);
 
+    const leg = doc.cp_collection ? __('CP to BMC') : __('BMC to Plant');
+    const losses = [];
+    if (cp.kg) {
+        losses.push([__('CP to BMC'), doc.cp_diff_kg, doc.cp_diff_kg_fat, doc.cp_diff_kg_snf, doc.cp_diff_amount]);
+        losses.push([leg, diff.kg, diff.kg_fat, diff.kg_snf, diff.amount]);
+        losses.push([__('Total'), flt(doc.cp_diff_kg) + diff.kg, flt(doc.cp_diff_kg_fat) + diff.kg_fat,
+            flt(doc.cp_diff_kg_snf) + diff.kg_snf, flt(doc.cp_diff_amount) + diff.amount]);
+    }
+
     const num = (value, precision) => format_number(value, null, precision);
     const money = (value) => format_currency(value, frappe.defaults.get_default('currency'), 2);
     const colour = (value, signed) => (signed && value < 0 ? 'color: var(--red-600);' : signed && value > 0 ? 'color: var(--green-600);' : '');
@@ -532,6 +541,26 @@ function render_amount_summary(frm) {
             <td class="text-right">${r.signed ? '' : money(per_litre)}</td>
         </tr>`;
     }).join('');
+
+    const loss_body = losses.map(([label, kg, kg_fat, kg_snf, amount], i) => `
+        <tr style="${i === losses.length - 1 ? 'font-weight: 600;' : ''}">
+            <td>${label}</td>
+            <td class="text-right" style="${colour(flt(kg), true)}">${num(flt(kg), 2)}</td>
+            <td class="text-right" style="${colour(flt(kg_fat), true)}">${num(flt(kg_fat), 3)}</td>
+            <td class="text-right" style="${colour(flt(kg_snf), true)}">${num(flt(kg_snf), 3)}</td>
+            <td class="text-right" style="${colour(flt(amount), true)}">${money(flt(amount))}</td>
+        </tr>`).join('');
+    const loss_table = losses.length ? `
+        <table class="table table-bordered table-sm" style="margin: 10px 0 6px;">
+            <thead><tr>
+                <th>${__('Gain / Loss')}</th>
+                <th class="text-right">${__('KG')}</th>
+                <th class="text-right">${__('KG FAT')}</th>
+                <th class="text-right">${__('KG SNF')}</th>
+                <th class="text-right">${__('Amount')}</th>
+            </tr></thead>
+            <tbody>${loss_body}</tbody>
+        </table>` : '';
 
     const no_rate = doc.rate_source === 'No rate';
     const rate_line = no_rate
@@ -560,6 +589,7 @@ function render_amount_summary(frm) {
             </tr></thead>
             <tbody>${body}</tbody>
         </table>
+        ${loss_table}
         </div>
         <div class="small">${rate_line}</div>
         <div style="margin-top: 6px;">${tolerance_line}</div>
