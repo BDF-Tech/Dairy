@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"h1\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Franchise POS</b></span>\", \"col\": 12}}, {\"id\": \"sc0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise POS Dashboard\", \"col\": 3}}, {\"id\": \"sc1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Sales\", \"col\": 3}}, {\"id\": \"sc2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Day Close\", \"col\": 3}}, {\"id\": \"sc7\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Deliveries\", \"col\": 3}}, {\"id\": \"sc8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Stock & Cash Reconciliation\", \"col\": 3}}, {\"id\": \"sc3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Stock Ledger\", \"col\": 3}}, {\"id\": \"sc4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Stock Balance\", \"col\": 3}}, {\"id\": \"sc5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Daily Sales\", \"col\": 3}}, {\"id\": \"sc6\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise POS Settings\", \"col\": 3}}]",
+ "content": "[{\"id\": \"h1\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Franchise POS</b></span>\", \"col\": 12}}, {\"id\": \"sc0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise POS Dashboard\", \"col\": 3}}, {\"id\": \"sc1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Sales\", \"col\": 3}}, {\"id\": \"sc2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Day Close\", \"col\": 3}}, {\"id\": \"sc7\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Deliveries\", \"col\": 3}}, {\"id\": \"sc8\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Stock & Cash Reconciliation\", \"col\": 3}}, {\"id\": \"sc3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Stock Ledger\", \"col\": 3}}, {\"id\": \"sc4\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Stock Balance\", \"col\": 3}}, {\"id\": \"sc5\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Daily Sales\", \"col\": 3}}, {\"id\": \"sc_r0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise POS Check\", \"col\": 3}}, {\"id\": \"sc_r1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Sold without Bill\", \"col\": 3}}, {\"id\": \"sc_r2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise Own Item Profit\", \"col\": 3}}, {\"id\": \"sc_catalog\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Common Item List\", \"col\": 3}}, {\"id\": \"sc6\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Franchise POS Settings\", \"col\": 3}}]",
  "creation": "2026-11-16 10:00:00",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Franchise POS",
  "links": [],
- "modified": "2026-11-25 16:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise POS",
@@ -79,11 +79,39 @@
    "report_ref_doctype": "Franchise Sale"
   },
   {
+   "label": "Common Item List",
+   "type": "DocType",
+   "link_to": "Franchise Catalog Item",
+   "color": "Grey",
+   "doc_view": "List"
+  },
+  {
    "label": "Franchise POS Settings",
    "type": "DocType",
    "link_to": "Franchise POS Settings",
    "color": "Grey",
    "doc_view": ""
+  },
+  {
+   "label": "Franchise POS Check",
+   "type": "Report",
+   "link_to": "Franchise POS Check",
+   "color": "Grey",
+   "report_ref_doctype": "Franchise Day Close"
+  },
+  {
+   "label": "Franchise Sold without Bill",
+   "type": "Report",
+   "link_to": "Franchise Sold without Bill",
+   "color": "Grey",
+   "report_ref_doctype": "Franchise Day Close"
+  },
+  {
+   "label": "Franchise Own Item Profit",
+   "type": "Report",
+   "link_to": "Franchise Own Item Profit",
+   "color": "Grey",
+   "report_ref_doctype": "Franchise Sale"
   }
  ],
  "title": "Franchise POS"

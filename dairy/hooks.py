@@ -286,6 +286,8 @@ scheduler_events = {
 		"dairy.milk_entry.doctype.dairy_settings.dairy_settings.purchase_invoice",
 	],
 	"daily": [
+		# Franchise POS: check yesterday's bills, stock and cash of every shop
+		"dairy.franchise_pos.checks.nightly",
 		"dairy.customer_service.doctype.customer_complaint.customer_complaint.escalate_overdue",
 	],
 # # 	"weekly": [

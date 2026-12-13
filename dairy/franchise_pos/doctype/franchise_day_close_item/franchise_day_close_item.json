@@ -8,6 +8,7 @@
   "item_doctype",
   "item_name",
   "uom",
+  "mrp",
   "opening_qty",
   "received_qty",
   "sold_qty",
@@ -26,7 +27,7 @@
    "options": "item_doctype",
    "reqd": 1,
    "in_list_view": 1,
-   "columns": 2
+   "columns": 1
   },
   {
    "fieldname": "item_name",
@@ -40,6 +41,15 @@
    "label": "UOM",
    "options": "UOM",
    "read_only": 1
+  },
+  {
+   "fieldname": "mrp",
+   "fieldtype": "Currency",
+   "label": "MRP",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Stock of one item at two MRPs is counted on two rows."
   },
   {
    "fieldname": "opening_qty",
@@ -126,7 +136,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-10 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Day Close Item",

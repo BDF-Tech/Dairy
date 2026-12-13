@@ -27,7 +27,11 @@
   "sb_discount",
   "max_discount_percent",
   "sb_loose",
-  "loose_items"
+  "loose_items",
+  "sb_own_items",
+  "auto_disable_after_days",
+  "sb_checks",
+  "check_alert_role"
  ],
  "fields": [
   {
@@ -170,10 +174,35 @@
    "fieldtype": "Table",
    "label": "Loose Items",
    "options": "Franchise POS Loose Item"
+  },
+  {
+   "fieldname": "sb_own_items",
+   "fieldtype": "Section Break",
+   "label": "Shop's Own Items"
+  },
+  {
+   "fieldname": "auto_disable_after_days",
+   "fieldtype": "Int",
+   "label": "Stop unused items after (days)",
+   "default": "60",
+   "non_negative": 1,
+   "description": "A shop's own item with no sale and no stock for this many days is stopped by the system (hidden from billing). The shop can turn it back on. 0 = never."
+  },
+  {
+   "fieldname": "sb_checks",
+   "fieldtype": "Section Break",
+   "label": "Nightly Data Check"
+  },
+  {
+   "fieldname": "check_alert_role",
+   "fieldtype": "Link",
+   "options": "Role",
+   "label": "Tell Users With Role",
+   "description": "Users with this role get a notification in the ERP when the nightly check finds a problem. Empty = nobody is told (the report still works)."
   }
  ],
  "links": [],
- "modified": "2026-12-07 16:49:16.550940",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise POS Settings",

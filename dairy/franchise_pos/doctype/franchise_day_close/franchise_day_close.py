@@ -16,6 +16,7 @@ from dairy.franchise_pos.stock import (
 	opening_cash,
 	pending_close_date,
 	pending_receipts,
+	rate_key,
 	remove_ledger_rows,
 )
 
@@ -60,22 +61,39 @@ class FranchiseDayClose(Document):
 		self.set_cash()
 
 	def set_figures(self):
-		"""System figures always come from the ledger; only Wastage, Sold without Bill and Counted Closing are the user's."""
-		entered = {d.item_code: d for d in self.items}
+		"""System figures always come from the ledger; only Wastage, Sold without Bill and Counted Closing are the user's.
+		One row per item and MRP: old packs and new packs of one item are counted apart."""
+		entered = {(d.item_code, rate_key(d.mrp)): d for d in self.items}
 		rows = day_figures(self.franchise, self.posting_date)
-		known = {r.item_code for r in rows}
+		per_item = {}
+		for r in rows:
+			per_item.setdefault(r.item_code, []).append(r)
+		for (code, mrp), d in list(entered.items()):
+			# a row with no MRP (desk, older app): the item's only row
+			if not mrp and len(per_item.get(code, [])) == 1:
+				entered.setdefault((code, per_item[code][0].mrp), d)
+		known = {(r.item_code, r.mrp) for r in rows}
 		# an item counted on the shelf that the book does not know about (opening stock on day one)
-		extra = [c for c in entered if c not in known]
+		extra = [k for k in entered if k not in known and not (not k[1] and k[0] in per_item)]
 		if extra:
-			for code, i in item_info(extra).items():
-				if i.own and i.franchise != self.franchise:
+			info = item_info([k[0] for k in extra])
+			today_mrp = get_mrp([k[0] for k in extra if not k[1]], self.posting_date, quiet=True)
+			for code, mrp in extra:
+				i = info.get(code)
+				if not i or (i.own and i.franchise != self.franchise):
 					continue
-				rows.append(frappe._dict(item_code=code, item_name=i.item_name, uom=i.uom, item_doctype=item_doctype(i),
-										opening_qty=0, received_qty=0, sold_qty=0, returned_qty=0, expected_qty=0))
+				mrp = mrp or rate_key(today_mrp.get(code))
+				if (code, mrp) in known:
+					continue
+				known.add((code, mrp))
+				entered[(code, mrp)] = entered.get((code, mrp)) or entered.get((code, 0))
+				rows.append(frappe._dict(item_code=code, mrp=mrp, item_name=i.item_name, uom=i.uom,
+										item_doctype=item_doctype(i), opening_qty=0, received_qty=0, sold_qty=0,
+										returned_qty=0, expected_qty=0))
 
 		self.set("items", [])
 		for r in rows:
-			old = entered.get(r.item_code)
+			old = entered.get((r.item_code, r.mrp))
 			wastage = flt(old.wastage_qty) if old else 0
 			if wastage < 0:
 				frappe.throw(_("{0}: wastage cannot be negative.").format(r.item_name))
@@ -92,7 +110,7 @@ class FranchiseDayClose(Document):
 				frappe.throw(_("{0}: counted closing cannot be negative.").format(r.item_name))
 			self.append("items", {
 				"item_code": r.item_code, "item_doctype": r.get("item_doctype") or "Item", "item_name": r.item_name,
-				"uom": r.uom, "opening_qty": r.opening_qty, "received_qty": r.received_qty, "sold_qty": r.sold_qty,
+				"uom": r.uom, "mrp": r.mrp, "opening_qty": r.opening_qty, "received_qty": r.received_qty, "sold_qty": r.sold_qty,
 				"returned_qty": r.returned_qty, "expected_qty": r.expected_qty,
 				"wastage_qty": wastage, "missed_qty": missed, "actual_qty": actual, "difference_qty": flt(actual - book, 3),
 			})
@@ -104,12 +122,11 @@ class FranchiseDayClose(Document):
 		if self.missed_bill:
 			return  # already made: its value is in the day's sales
 		missed = [d for d in self.items if flt(d.missed_qty)]
-		rates = get_mrp([d.item_code for d in missed], self.posting_date) if missed else {}
-		for d in missed:
-			if not flt(rates.get(d.item_code)):
+		for d in missed:  # each row is billed at its own MRP (old packs at the old MRP)
+			if not flt(d.mrp):
 				frappe.throw(_("{0}: MRP is not set, so it cannot be billed as sold without bill.").format(d.item_name))
 		self.missed_payment_mode = self.missed_payment_mode or "Cash"
-		self.missed_amount = flt(sum(flt(flt(d.missed_qty) * flt(rates.get(d.item_code)), 2) for d in missed), 2)
+		self.missed_amount = flt(sum(flt(flt(d.missed_qty) * flt(d.mrp), 2) for d in missed), 2)
 
 	def set_cash(self):
 		"""Cash in the drawer: yesterday's cash left (or a recount of today) + today's cash sales = expected. The franchise counts the
@@ -150,7 +167,7 @@ class FranchiseDayClose(Document):
 			"posting_time": "23:59:00", "payment_mode": self.missed_payment_mode or "Cash",
 			"source": self.source or "Desk", "missed_bills": 1, "buyer_name": _("Sold without bill"),
 			"remarks": _("Sold without bill during the day, billed at Day Close."),
-			"items": [{"item_code": d.item_code, "qty": flt(d.missed_qty)} for d in missed],
+			"items": [{"item_code": d.item_code, "qty": flt(d.missed_qty), "rate": flt(d.mrp)} for d in missed],
 		})
 		bill.insert()
 		bill.submit()
@@ -164,7 +181,7 @@ class FranchiseDayClose(Document):
 		for d in self.items:
 			base = {
 				"franchise": self.franchise, "item_code": d.item_code, "item_name": d.item_name, "uom": d.uom,
-				"posting_date": self.posting_date, "posting_time": "23:59:59",
+				"posting_date": self.posting_date, "posting_time": "23:59:59", "mrp": flt(d.mrp),
 				"voucher_type": self.doctype, "voucher_no": self.name,
 			}
 			if flt(d.wastage_qty):

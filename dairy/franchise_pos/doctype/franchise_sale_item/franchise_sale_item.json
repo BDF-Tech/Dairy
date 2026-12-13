@@ -13,7 +13,8 @@
   "amount",
   "weight_kg",
   "discount_amount",
-  "net_amount"
+  "net_amount",
+  "cost_rate"
  ],
  "fields": [
   {
@@ -93,10 +94,18 @@
    "fieldtype": "Currency",
    "label": "Net Amount",
    "read_only": 1
+  },
+  {
+   "fieldname": "cost_rate",
+   "fieldtype": "Currency",
+   "label": "Purchase Rate",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Own items: what the shop paid per unit when this was sold. 0 = not known."
   }
  ],
  "links": [],
- "modified": "2026-12-04 10:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Sale Item",

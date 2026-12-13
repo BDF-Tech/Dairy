@@ -12,7 +12,13 @@ rows in `Franchise Stock Ledger`:
 	- Wastage             (Franchise Day Close)
 	+/- Stock Adjustment  (Franchise Day Close: counted stock vs book stock)
 	+/- Opening Stock / Stock Reconciliation (Franchise Reconciliation: a recount; part of that day's opening)
+
+Stock by rate: every row carries the MRP the stock moved at, so one item at two MRPs (old packs at Rs. 25, new
+packs at Rs. 27) is kept apart. Bills and Day Close work per (item, MRP). A row with no MRP (booked before stock was
+kept by rate) counts at the item's MRP of the day.
 """
+
+from collections import defaultdict
 
 import frappe
 from frappe import _
@@ -60,10 +66,12 @@ def item_info(codes):
 		out[i.name] = frappe._dict(item_name=i.item_name, uom=i.stock_uom, own=0, is_stock_item=i.is_stock_item,
 								   disabled=i.disabled, image=i.image, item_group=i.item_group, franchise=None)
 	for i in frappe.get_all(OWN_ITEM, filters={"name": ["in", codes]},
-							fields=["name", "item_name", "uom", "disabled", "franchise", "mrp", "barcode"]):
+							fields=["name", "item_name", "uom", "disabled", "franchise", "mrp", "barcode", "item_group",
+									"cost_rate"]):
+		# the group from the common item list (Bakery, Cold Drinks...), else "Own items"
 		out[i.name] = frappe._dict(item_name=i.item_name, uom=i.uom, own=1, is_stock_item=1, disabled=i.disabled,
-								   franchise=i.franchise, mrp=flt(i.mrp), barcode=i.barcode, image=None,
-								   item_group=_("Own items"))
+								   franchise=i.franchise, mrp=flt(i.mrp), cost_rate=flt(i.cost_rate), barcode=i.barcode, image=None,
+								   item_group=i.item_group or _("Own items"))
 	return out
 
 
@@ -105,15 +113,16 @@ def add_ledger_rows(rows):
 	rows = [r for r in rows if flt(r.get("qty"))]
 	if not rows:
 		return
+	rows = set_ledger_rates(rows)
 	ts, user = now(), frappe.session.user
 	own = own_codes([r["item_code"] for r in rows])
 	fields = ["name", "creation", "modified", "owner", "modified_by", "docstatus", "franchise", "franchise_code", "item_code",
 			"item_doctype", "item_name",
-			"uom", "posting_date", "posting_time", "qty", "entry_type", "voucher_type", "voucher_no", "remarks"]
+			"uom", "posting_date", "posting_time", "qty", "mrp", "entry_type", "voucher_type", "voucher_no", "remarks"]
 	values = [
 		(frappe.generate_hash(length=12), ts, ts, user, user, 0, r["franchise"], r["franchise"], r["item_code"],
 		OWN_ITEM if r["item_code"] in own else "Item", r.get("item_name"),
-		r.get("uom"), r["posting_date"], r.get("posting_time"), flt(r["qty"]), r["entry_type"], r["voucher_type"],
+		r.get("uom"), r["posting_date"], r.get("posting_time"), flt(r["qty"]), rate_key(r["mrp"]), r["entry_type"], r["voucher_type"],
 		r["voucher_no"], r.get("remarks"))
 		for r in rows
 	]
@@ -126,7 +135,7 @@ def remove_ledger_rows(voucher_type, voucher_no):
 	for every later balance (see get_balances). Such a row is reversed on the first open day instead."""
 	rows = frappe.get_all(
 		LEDGER, filters={"voucher_type": voucher_type, "voucher_no": voucher_no},
-		fields=["name", "franchise", "item_code", "item_name", "uom", "posting_date", "qty", "entry_type"],
+		fields=["name", "franchise", "item_code", "item_name", "uom", "posting_date", "qty", "mrp", "entry_type"],
 	)
 	if not rows:
 		return
@@ -141,7 +150,7 @@ def remove_ledger_rows(voucher_type, voucher_no):
 	add_ledger_rows([{
 		"franchise": r.franchise, "item_code": r.item_code, "item_name": r.item_name, "uom": r.uom,
 		"posting_date": receipt_stock_date(r.franchise, today()), "posting_time": nowtime(), "qty": -flt(r.qty),
-		"entry_type": r.entry_type, "voucher_type": voucher_type, "voucher_no": voucher_no,
+		"mrp": flt(r.mrp) or None, "entry_type": r.entry_type, "voucher_type": voucher_type, "voucher_no": voucher_no,
 		"remarks": f"{voucher_no} cancelled after {_fmt(r.posting_date)} was closed",
 	} for r in reverse])
 
@@ -150,7 +159,8 @@ def remove_ledger_rows(voucher_type, voucher_no):
 
 def close_snapshot(franchise, on_or_before=None, before=None, items=None):
 	"""The counted closing stock of the latest submitted Day Close (on or before / strictly before a date).
-	Returns (close date, {item_code: row with qty, item_name, uom}); (None, {}) when no day is closed yet.
+	Returns (close date, {(item_code, mrp): row with qty, item_name, uom}); (None, {}) when no day is closed yet.
+	mrp 0 = a row counted before stock was kept by rate (see rate_key / _at_todays_mrp).
 	Every later balance starts from here and adds only the ledger rows after that day, so reading stock costs the
 	same on day 1 and in year 5. Closed days never change (see remove_ledger_rows), which keeps this exact."""
 	cond, vals = "", {"f": franchise}
@@ -170,15 +180,24 @@ def close_snapshot(franchise, on_or_before=None, before=None, items=None):
 		icond = " and item_code in %(items)s"
 		ivals["items"] = tuple(items)
 	rows = frappe.db.sql(
-		f"""select item_code, item_name, uom, actual_qty qty from `tabFranchise Day Close Item`
+		f"""select item_code, item_name, uom, ifnull(mrp, 0) mrp, actual_qty qty from `tabFranchise Day Close Item`
 		where parent = %(p)s and parenttype = 'Franchise Day Close' {icond}""", ivals, as_dict=True)
-	return getdate(close[0][1]), {r.item_code: r for r in rows}
+	out = {}
+	for r in rows:
+		key = (r.item_code, rate_key(r.mrp))
+		if key in out:
+			out[key].qty = flt(out[key].qty) + flt(r.qty)
+		else:
+			out[key] = r
+	return getdate(close[0][1]), out
 
 
 def get_balances(franchise, upto_date=None, items=None):
 	"""{item_code: qty in hand}: the last Day Close count + the ledger rows after it."""
 	since, base = close_snapshot(franchise, on_or_before=upto_date, items=items)
-	out = {code: flt(r.qty) for code, r in base.items()}
+	out = {}
+	for (code, _mrp), r in base.items():
+		out[code] = out.get(code, 0) + flt(r.qty)
 	cond, vals = "", {"franchise": franchise}
 	if since:
 		cond += " and posting_date > %(since)s"
@@ -197,9 +216,116 @@ def get_balances(franchise, upto_date=None, items=None):
 	return {code: flt(qty, 3) for code, qty in out.items()}
 
 
-def get_mrp(item_codes, on_date=None):
+# ---------------------------------------------------------------- stock by rate (MRP)
+
+def rate_key(mrp):
+	"""An MRP as a dict key: rupees and paise (25 and 25.0 are the same rate). 0 = not known."""
+	return flt(mrp, 2)
+
+
+def _at_todays_mrp(by_code, on_date=None):
+	"""{code: {mrp: qty}} -> the same with rate 0 (stock booked before it was kept by rate) moved to the item's MRP
+	of the day."""
+	zero = [c for c, d in by_code.items() if 0 in d]
+	if zero:
+		cur = get_mrp(zero, on_date, quiet=True)
+		for c in zero:
+			q = by_code[c].pop(0)
+			k = rate_key(cur.get(c))
+			by_code[c][k] = by_code[c].get(k, 0) + q
+	return by_code
+
+
+def get_rate_balances(franchise, upto_date=None, items=None):
+	"""{item_code: {mrp: qty in hand}}: like get_balances, kept apart per MRP. Zero rates are left out."""
+	since, base = close_snapshot(franchise, on_or_before=upto_date, items=items)
+	out = defaultdict(dict)
+	for (code, mrp), r in base.items():
+		out[code][mrp] = out[code].get(mrp, 0) + flt(r.qty)
+	cond, vals = "", {"franchise": franchise}
+	if since:
+		cond += " and posting_date > %(since)s"
+		vals["since"] = since
+	if upto_date:
+		cond += " and posting_date <= %(upto)s"
+		vals["upto"] = upto_date
+	if items:
+		cond += " and item_code in %(items)s"
+		vals["items"] = tuple(items)
+	for code, mrp, qty in frappe.db.sql(
+		f"""select item_code, ifnull(mrp, 0), sum(qty) from `tab{LEDGER}` where franchise = %(franchise)s {cond}
+		group by item_code, ifnull(mrp, 0)""", vals):
+		k = rate_key(mrp)
+		out[code][k] = out[code].get(k, 0) + flt(qty)
+	_at_todays_mrp(out, upto_date)
+	return {c: {m: flt(q, 3) for m, q in d.items() if flt(q, 3)} for c, d in out.items()}
+
+
+def rates_in_hand(by_rate, current=None):
+	"""The MRPs with stock in hand, oldest first: today's MRP is the newest, the others go by price (prices go up)."""
+	current = rate_key(current)
+	have = [m for m, q in (by_rate or {}).items() if flt(q) > 0]
+	return sorted(have, key=lambda m: (m == current, m))
+
+
+def default_rate(by_rate, current):
+	"""The rate to bill at when none is chosen: the oldest stock in hand first, else today's MRP."""
+	have = rates_in_hand(by_rate, current)
+	return have[0] if have else rate_key(current)
+
+
+def take_from_rates(by_rate, qty, current):
+	"""Stock going out with no rate chosen (wastage, return to BDF, a recount short): oldest rate first.
+	Returns [(mrp, qty)] and takes them off by_rate. Anything beyond the stock in hand goes out at today's MRP."""
+	out, left = [], flt(qty, 6)
+	for m in rates_in_hand(by_rate, current):
+		if left <= 0:
+			break
+		part = min(left, flt(by_rate[m]))
+		out.append((m, part))
+		by_rate[m] = flt(by_rate[m]) - part
+		left = flt(left - part, 6)
+	if left > 0:
+		m = rate_key(current)
+		out.append((m, left))
+		by_rate[m] = flt(by_rate.get(m)) - left
+	return out
+
+
+def set_ledger_rates(rows):
+	"""Every ledger row gets an MRP. Rows that bring one (bills, deliveries, Day Close rows) keep it.
+	Stock coming in with none is at today's MRP; stock going out with none comes off the oldest rate first
+	(one row may become two: 3 at Rs. 25 and 2 at Rs. 27)."""
+	need = [r for r in rows if not flt(r.get("mrp"))]
+	if not need:
+		return rows
+	by_shop = defaultdict(set)
+	for r in need:
+		by_shop[r["franchise"]].add(r["item_code"])
+	books, cur = {}, {}
+	for shop, codes in by_shop.items():
+		books[shop] = get_rate_balances(shop, items=list(codes))
+		cur[shop] = get_mrp(list(codes), quiet=True)
+	out = []
+	for r in rows:
+		if flt(r.get("mrp")):
+			out.append(r)
+			continue
+		shop, code, qty = r["franchise"], r["item_code"], flt(r["qty"])
+		now_rate = rate_key(cur[shop].get(code))
+		book = books[shop].setdefault(code, {})
+		if qty > 0:
+			out.append(dict(r, mrp=now_rate))
+			book[now_rate] = flt(book.get(now_rate)) + qty
+		else:
+			out.extend(dict(r, qty=-part, mrp=m) for m, part in take_from_rates(book, -qty, now_rate))
+	return out
+
+
+def get_mrp(item_codes, on_date=None, quiet=False):
 	"""{item_code: MRP per stock unit} from the MRP price list in Franchise POS Settings.
-	A franchise's own item has its own MRP, set by the franchise on the Franchise Item."""
+	A franchise's own item has its own MRP, set by the franchise on the Franchise Item.
+	quiet: no MRP price list set = BDF items at 0 instead of an error (stock booking must never fail on it)."""
 	item_codes = tuple(set(c for c in (item_codes or []) if c))
 	if not item_codes:
 		return {}
@@ -209,6 +335,8 @@ def get_mrp(item_codes, on_date=None):
 		return {c: flt(v) for c, v in own.items()}
 	price_list = get_settings().mrp_price_list
 	if not price_list:
+		if quiet:
+			return {c: flt(v) for c, v in own.items()}
 		frappe.throw(_("Set the MRP Price List in Franchise POS Settings."))
 	rows = frappe.db.sql(
 		"""select ip.item_code, ip.price_list_rate
@@ -374,19 +502,23 @@ def auto_receive_deliveries():
 
 
 def run_hourly():
+	from dairy.franchise_pos.doctype.franchise_item.franchise_item import auto_disable_unused
+
 	auto_receive_deliveries()
 	auto_close_days()
+	auto_disable_unused()
 
 
 def day_figures(franchise, posting_date):
-	"""Per item for one day: opening, received, sold (net of sale returns), returned to BDF, system closing.
+	"""Per item and MRP for one day: opening, received, sold (net of sale returns), returned to BDF, system closing.
+	One item at two MRPs gives two rows (old packs and new packs are counted apart).
 	Wastage / adjustment rows of the same day are left out: they are what the Day Close itself decides.
 	Opening = the last Day Close count before this day + the ledger rows after it (normally none) + a recount
 	(Franchise Reconciliation) of this day, which is counted before the day's billing."""
 	posting_date = getdate(posting_date)
 	since, base = close_snapshot(franchise, before=posting_date)
 	rows = frappe.db.sql(
-		f"""select l.item_code, max(l.item_name) item_name, max(l.uom) uom,
+		f"""select l.item_code, ifnull(l.mrp, 0) mrp, max(l.item_name) item_name, max(l.uom) uom,
 			sum(if(l.posting_date < %(d)s or l.entry_type in %(recount)s, l.qty, 0)) opening_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type in %(received)s, l.qty, 0)) received_qty,
 			sum(if(l.posting_date = %(d)s and l.entry_type in ('Sale', 'Sale Return'), -l.qty, 0)) sold_qty,
@@ -394,21 +526,31 @@ def day_figures(franchise, posting_date):
 		from `tab{LEDGER}` l
 		where l.franchise = %(f)s and l.posting_date > %(since)s and l.posting_date <= %(d)s
 			and not (l.posting_date = %(d)s and l.entry_type in ('Wastage', 'Stock Adjustment'))
-		group by l.item_code""",
+		group by l.item_code, ifnull(l.mrp, 0)""",
 		{"f": franchise, "d": posting_date, "since": since or "1900-01-01", "recount": RECOUNT_TYPES,
 		"received": RECEIVED_TYPES}, as_dict=True,
 	)
-	moved = {r.item_code: r for r in rows}
-	for code, b in base.items():
-		r = moved.get(code)
-		if r:
-			r.opening_qty = flt(r.opening_qty) + flt(b.qty)
+	figs = ("opening_qty", "received_qty", "sold_qty", "returned_qty")
+	parts = [r for r in rows]
+	for (code, mrp), b in base.items():
+		parts.append(frappe._dict(item_code=code, mrp=mrp, item_name=b.item_name, uom=b.uom, opening_qty=flt(b.qty),
+								  received_qty=0, sold_qty=0, returned_qty=0))
+	# rows with no rate (booked before stock was kept by rate) are at the item's MRP of the day
+	zero = list({r.item_code for r in parts if not rate_key(r.mrp)})
+	cur = get_mrp(zero, posting_date, quiet=True) if zero else {}
+	moved = {}
+	for r in parts:
+		k = (r.item_code, rate_key(r.mrp) or rate_key(cur.get(r.item_code)))
+		if k in moved:
+			for f in figs:
+				moved[k][f] = flt(moved[k][f]) + flt(r[f])
+			moved[k].item_name = moved[k].item_name or r.item_name
+			moved[k].uom = moved[k].uom or r.uom
 		else:
-			moved[code] = frappe._dict(item_code=code, item_name=b.item_name, uom=b.uom, opening_qty=flt(b.qty),
-									received_qty=0, sold_qty=0, returned_qty=0)
+			moved[k] = frappe._dict(r, mrp=k[1])
 	out = []
 	for r in moved.values():
-		for k in ("opening_qty", "received_qty", "sold_qty", "returned_qty"):
+		for k in figs:
 			r[k] = flt(r[k], 3)
 		r.expected_qty = flt(r.opening_qty + r.received_qty - r.sold_qty - r.returned_qty, 3)
 		if r.opening_qty or r.received_qty or r.sold_qty or r.returned_qty:
@@ -416,7 +558,7 @@ def day_figures(franchise, posting_date):
 	own = own_codes([r.item_code for r in out])
 	for r in out:
 		r.item_doctype = OWN_ITEM if r.item_code in own else "Item"
-	out.sort(key=lambda r: (r.item_doctype == OWN_ITEM, r.item_name or ""))
+	out.sort(key=lambda r: (r.item_doctype == OWN_ITEM, r.item_name or "", r.mrp))
 	return out
 
 
@@ -497,11 +639,14 @@ def on_sales_invoice_submit(doc, method=None):
 		return
 	day = receipt_stock_date(doc.customer, doc.posting_date)  # never book on a day already closed
 	confirm_needed = get_settings().confirm_deliveries
+	# stock in at the MRP of the invoice date; stock sent back comes off the oldest rate first (set_ledger_rates)
+	mrp = get_mrp([r.item_code for r in rows], doc.posting_date, quiet=True)
 
 	def ledger_row(r):
 		return {
 			"franchise": doc.customer, "item_code": r.item_code, "item_name": r.item_name, "uom": r.uom,
 			"posting_date": day, "posting_time": doc.posting_time, "qty": r.qty,
+			"mrp": mrp.get(r.item_code) if r.qty > 0 else None,
 			"entry_type": "Returned to BDF" if r.qty < 0 else "Received from BDF",
 			"voucher_type": "Sales Invoice", "voucher_no": doc.name,
 		}
@@ -551,8 +696,10 @@ def get_item_info(franchise, item_code):
 	"""Desk form: MRP and stock in hand when an item is picked on a Franchise Sale."""
 	frappe.has_permission("Franchise Sale", "read", throw=True)
 	item = item_info([item_code]).get(item_code) or frappe._dict()
+	by_rate = get_rate_balances(franchise, items=[item_code]).get(item_code, {})
 	return {
 		"item_name": item.item_name, "uom": item.uom, "item_doctype": item_doctype(item),
-		"rate": get_mrp([item_code]).get(item_code, 0),
-		"balance": get_balances(franchise, items=[item_code]).get(item_code, 0),
+		# the oldest stock in hand first (old packs at their own MRP), else today's MRP
+		"rate": default_rate(by_rate, get_mrp([item_code]).get(item_code, 0)),
+		"balance": flt(sum(by_rate.values()), 3),
 	}

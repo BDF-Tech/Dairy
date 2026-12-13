@@ -7,7 +7,9 @@
   "item_code",
   "item_name",
   "qty",
-  "uom"
+  "uom",
+  "mrp",
+  "cost_rate"
  ],
  "fields": [
   {
@@ -25,7 +27,7 @@
    "label": "Item Name",
    "read_only": 1,
    "in_list_view": 1,
-   "columns": 4
+   "columns": 3
   },
   {
    "fieldname": "qty",
@@ -43,10 +45,26 @@
    "read_only": 1,
    "in_list_view": 1,
    "columns": 1
+  },
+  {
+   "fieldname": "mrp",
+   "fieldtype": "Currency",
+   "label": "MRP",
+   "in_list_view": 1,
+   "columns": 1,
+   "non_negative": 1,
+   "description": "MRP printed on this stock. Empty = the item's MRP. A new MRP becomes the item's MRP; older stock keeps its own."
+  },
+  {
+   "fieldname": "cost_rate",
+   "fieldtype": "Currency",
+   "label": "Purchase Rate",
+   "non_negative": 1,
+   "description": "What the shop paid per unit. Empty = the item's last purchase rate."
   }
  ],
  "links": [],
- "modified": "2026-12-04 10:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Item Receipt Item",

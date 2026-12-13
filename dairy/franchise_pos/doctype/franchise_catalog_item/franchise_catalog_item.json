@@ -1,0 +1,95 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "autoname": "FCI-.#####",
+ "creation": "2026-12-10 11:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "Common list of other items (bread, cold drinks...) that franchise shops pick from instead of typing their own. Each shop keeps its own MRP and stock.",
+ "field_order": [
+  "item_name",
+  "item_group",
+  "uom",
+  "cb1",
+  "mrp",
+  "barcode",
+  "disabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Data",
+   "label": "Group",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Shown as the group button in billing (Bakery, Cold Drinks, Snacks...)"
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "label": "Unit",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "mrp",
+   "fieldtype": "Currency",
+   "label": "Usual MRP",
+   "in_list_view": 1,
+   "description": "Filled in when a shop adds it. Each shop can change its own MRP."
+  },
+  {
+   "fieldname": "barcode",
+   "fieldtype": "Data",
+   "label": "Barcode"
+  },
+  {
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled",
+   "description": "Not offered to shops any more. Shops that have it keep it."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-10 11:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Franchise POS",
+ "name": "Franchise Catalog Item",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "print": 1,
+   "email": 1,
+   "export": 1,
+   "report": 1,
+   "share": 1,
+   "import": 1
+  }
+ ],
+ "search_fields": "item_name,item_group,barcode",
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "item_name",
+ "track_changes": 1
+}

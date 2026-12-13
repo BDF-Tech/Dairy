@@ -7,13 +7,17 @@
   "franchise",
   "franchise_code",
   "franchise_name",
+  "catalog_item",
+  "item_group",
   "cb1",
   "item_name",
   "uom",
   "mrp",
+  "cost_rate",
   "barcode",
   "opening_qty",
   "disabled",
+  "auto_disabled",
   "merged_into"
  ],
  "fields": [
@@ -40,6 +44,20 @@
    "read_only": 1,
    "fetch_from": "franchise.customer_name",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "catalog_item",
+   "fieldtype": "Link",
+   "options": "Franchise Catalog Item",
+   "label": "Catalog Item",
+   "description": "Picked from the common list: name and unit come from there"
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Data",
+   "label": "Group",
+   "fetch_from": "catalog_item.item_group",
+   "read_only": 1
   },
   {
    "fieldname": "cb1",
@@ -70,6 +88,13 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "cost_rate",
+   "fieldtype": "Currency",
+   "label": "Purchase Rate",
+   "non_negative": 1,
+   "description": "What the shop pays its supplier per unit (the latest). Used for profit."
+  },
+  {
    "fieldname": "barcode",
    "fieldtype": "Data",
    "label": "Barcode"
@@ -96,10 +121,19 @@
    "read_only": 1,
    "no_copy": 1,
    "description": "This item was a duplicate; its stock moved to this item."
+  },
+  {
+   "fieldname": "auto_disabled",
+   "fieldtype": "Check",
+   "label": "Stopped by the System",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "auto_disabled",
+   "description": "Not sold and no stock for the days set in Franchise POS Settings. Turn Disabled off to use it again."
   }
  ],
  "links": [],
- "modified": "2026-12-04 18:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Item",

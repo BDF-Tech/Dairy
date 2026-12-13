@@ -36,6 +36,10 @@
   "sb_more",
   "remarks",
   "missed_bills",
+  "offline_bill",
+  "offline_no",
+  "offline_total",
+  "client_id",
   "amended_from"
  ],
  "fields": [
@@ -200,6 +204,41 @@
    "no_copy": 1
   },
   {
+   "fieldname": "offline_bill",
+   "fieldtype": "Check",
+   "label": "Made Offline",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_standard_filter": 1,
+   "description": "Made on the tablet with no internet and sent later."
+  },
+  {
+   "fieldname": "offline_no",
+   "fieldtype": "Data",
+   "label": "Printed Bill No",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "offline_bill"
+  },
+  {
+   "fieldname": "offline_total",
+   "fieldtype": "Currency",
+   "label": "Printed Total",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "offline_bill"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "App Bill ID",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "description": "Set by the app: the same bill sent twice is saved once."
+  },
+  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -251,7 +290,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Franchise POS",
  "name": "Franchise Sale",

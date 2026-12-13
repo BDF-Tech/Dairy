@@ -6,6 +6,7 @@ from frappe.utils import flt, now, nowtime
 from dairy.franchise_pos.stock import (
 	add_ledger_rows,
 	check_day_open,
+	get_mrp,
 	invoice_stock_rows,
 	need_pos_franchise,
 	receipt_stock_date,
@@ -89,9 +90,12 @@ class FranchiseStockReceipt(Document):
 		self.confirmed_on = now()
 
 	def on_submit(self):
+		# the delivery's stock is at the MRP of the invoice date (old stock on the shelf keeps its own MRP)
+		mrp = get_mrp([d.item_code for d in self.items], self.invoice_date, quiet=True)
 		add_ledger_rows([{
 			"franchise": self.franchise, "item_code": d.item_code, "item_name": d.item_name, "uom": d.uom,
 			"posting_date": self.posting_date, "posting_time": nowtime(), "qty": d.received_qty,
+			"mrp": mrp.get(d.item_code),
 			"entry_type": "Received from BDF", "voucher_type": self.doctype, "voucher_no": self.name,
 			"remarks": f"BDF invoice {self.sales_invoice}",
 		} for d in self.items if flt(d.received_qty) > 0])

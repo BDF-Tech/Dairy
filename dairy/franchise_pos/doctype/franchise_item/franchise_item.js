@@ -3,6 +3,17 @@ frappe.ui.form.on("Franchise Item", {
 		frm.set_query("franchise", () => ({ filters: { custom_franchise_pos: 1, disabled: 0 } }));
 	},
 	refresh(frm) {
+		// BDF staff: put this item in the common list, so every shop uses one name for it
+		if (!frm.is_new() && !frm.doc.catalog_item && !frm.doc.merged_into && frappe.model.can_create("Franchise Catalog Item")) {
+			frm.add_custom_button(__("Add to Common Item List"), () =>
+				frappe.call({ method: "dairy.franchise_pos.doctype.franchise_item.franchise_item.add_to_catalog",
+					args: { item: frm.doc.name }, freeze: true })
+					.then((r) => {
+						frappe.show_alert({ message: __("In the list as {0}. {1} shop items linked.",
+							[r.message.catalog_item, r.message.linked.length]), indicator: "green" });
+						frm.reload_doc();
+					}), __("Actions"));
+		}
 		// merging is for BDF staff (same people as Franchise Reconciliation)
 		if (frm.is_new() || frm.doc.merged_into || !frappe.model.can_create("Franchise Reconciliation")) return;
 		// look-alike items of the same shop: offer to merge them into this one
