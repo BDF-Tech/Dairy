@@ -1,0 +1,317 @@
+{
+ "actions": [],
+ "creation": "2026-12-16 23:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "item_code",
+  "item_name",
+  "cb_a",
+  "warehouse",
+  "cb_b",
+  "rate_per",
+  "rate",
+  "bill_section",
+  "bill_qty_in_kg",
+  "bill_qty_in_litre",
+  "bill_cb1",
+  "bill_fat",
+  "bill_snf",
+  "bill_cb2",
+  "bill_kg_fat",
+  "bill_kg_snf",
+  "bill_cb3",
+  "bill_amount",
+  "received_section",
+  "received_qty_in_kg",
+  "received_qty_in_litre",
+  "received_cb1",
+  "received_fat",
+  "received_snf",
+  "received_cb2",
+  "received_kg_fat",
+  "received_kg_snf",
+  "received_cb3",
+  "received_amount",
+  "diff_section",
+  "diff_qty_in_kg",
+  "diff_qty_in_litre",
+  "diff_cb1",
+  "diff_fat",
+  "diff_snf",
+  "diff_cb2",
+  "diff_kg_fat",
+  "diff_kg_snf",
+  "diff_cb3",
+  "diff_amount"
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "read_only": 1,
+   "fetch_from": "item_code.item_name"
+  },
+  {
+   "fieldname": "cb_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "warehouse",
+   "fieldtype": "Link",
+   "label": "Warehouse",
+   "options": "Warehouse",
+   "description": "Leave blank to use the Plant Warehouse"
+  },
+  {
+   "fieldname": "cb_b",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rate_per",
+   "fieldtype": "Select",
+   "label": "Rate Per",
+   "options": "KG\nLitre",
+   "default": "KG",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "bill_section",
+   "fieldtype": "Section Break",
+   "label": "As Per Bill"
+  },
+  {
+   "fieldname": "bill_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Bill KG",
+   "precision": "3",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "bill_qty_in_litre",
+   "fieldtype": "Float",
+   "label": "Bill Litre",
+   "precision": "3"
+  },
+  {
+   "fieldname": "bill_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bill_fat",
+   "fieldtype": "Float",
+   "label": "Bill FAT",
+   "precision": "2",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "bill_snf",
+   "fieldtype": "Float",
+   "label": "Bill SNF",
+   "precision": "2",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "bill_cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bill_kg_fat",
+   "fieldtype": "Float",
+   "label": "Bill KG FAT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bill_kg_snf",
+   "fieldtype": "Float",
+   "label": "Bill KG SNF",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bill_cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bill_amount",
+   "fieldtype": "Currency",
+   "label": "Bill Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "received_section",
+   "fieldtype": "Section Break",
+   "label": "Received"
+  },
+  {
+   "fieldname": "received_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Received KG",
+   "precision": "3",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "received_qty_in_litre",
+   "fieldtype": "Float",
+   "label": "Received Litre",
+   "precision": "3"
+  },
+  {
+   "fieldname": "received_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_fat",
+   "fieldtype": "Float",
+   "label": "Received FAT",
+   "precision": "2",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "received_snf",
+   "fieldtype": "Float",
+   "label": "Received SNF",
+   "precision": "2",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "received_cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_kg_fat",
+   "fieldtype": "Float",
+   "label": "Received KG FAT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "received_kg_snf",
+   "fieldtype": "Float",
+   "label": "Received KG SNF",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "received_cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "received_amount",
+   "fieldtype": "Currency",
+   "label": "Received Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_section",
+   "fieldtype": "Section Break",
+   "label": "Difference (Received - Bill)"
+  },
+  {
+   "fieldname": "diff_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Diff KG",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_qty_in_litre",
+   "fieldtype": "Float",
+   "label": "Diff Litre",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "diff_fat",
+   "fieldtype": "Float",
+   "label": "Diff FAT",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_snf",
+   "fieldtype": "Float",
+   "label": "Diff SNF",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "diff_kg_fat",
+   "fieldtype": "Float",
+   "label": "Diff KG FAT",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_kg_snf",
+   "fieldtype": "Float",
+   "label": "Diff KG SNF",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diff_cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "diff_amount",
+   "fieldtype": "Currency",
+   "label": "Diff Amount",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-16 23:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Milk Entry",
+ "name": "Tanker Inward Bulk Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

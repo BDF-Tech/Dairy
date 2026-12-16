@@ -5,15 +5,26 @@ frappe.query_reports["Tanker Inward Summary"] = {
 	filters: [
 		{ label: __("From Date"), fieldname: "from_date", fieldtype: "Date", reqd: 1, default: frappe.datetime.month_start() },
 		{ label: __("To Date"), fieldname: "to_date", fieldtype: "Date", reqd: 1, default: frappe.datetime.get_today() },
+		{ label: __("Inward Type"), fieldname: "inward_type", fieldtype: "Select", options: "Own Collection\nBulk Inward", default: "Own Collection", reqd: 1 },
+		{
+			label: __("Supplier"),
+			fieldname: "supplier",
+			fieldtype: "Link",
+			options: "Supplier",
+			depends_on: "eval:doc.inward_type=='Bulk Inward'",
+			get_query: () => ({ filters: { supplier_group: "Bulk Milk Purchase" } }),
+		},
+		{ label: __("Item"), fieldname: "item_code", fieldtype: "Link", options: "Item", depends_on: "eval:doc.inward_type=='Bulk Inward'" },
 		{
 			label: __("DCS / BMC"),
 			fieldname: "dcs",
 			fieldtype: "MultiSelectList",
 			options: "Warehouse",
+			depends_on: "eval:doc.inward_type!='Bulk Inward'",
 			get_data: (txt) => frappe.db.get_link_options("Warehouse", txt),
 		},
-		{ label: __("CP Collection"), fieldname: "cp_collection", fieldtype: "Check", default: 0 },
-		{ label: __("Loss Above Tolerance Only"), fieldname: "loss_above_tolerance", fieldtype: "Check", default: 0 },
+		{ label: __("CP Collection"), fieldname: "cp_collection", fieldtype: "Check", default: 0, depends_on: "eval:doc.inward_type!='Bulk Inward'" },
+		{ label: __("Loss Above Tolerance Only"), fieldname: "loss_above_tolerance", fieldtype: "Check", default: 0, depends_on: "eval:doc.inward_type!='Bulk Inward'" },
 		{ label: __("Show"), fieldname: "show", fieldtype: "Select", options: "Summary\nDetailed", default: "Summary" },
 	],
 

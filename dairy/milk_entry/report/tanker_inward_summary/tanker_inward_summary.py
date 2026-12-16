@@ -3,6 +3,7 @@ from frappe import _
 from frappe.utils import flt
 
 from dairy.milk_entry.doctype.tanker_inward.tanker_inward import kg_to_litre
+from dairy.milk_entry.report.tanker_inward_summary import bulk_inward
 
 # Each stage is reported as KG, Litre, FAT %, SNF %, KG FAT, KG SNF and Amount.
 # FAT % and SNF % are always KG FAT / KG x 100, never an average of percentages.
@@ -18,6 +19,8 @@ def execute(filters=None):
 	filters = frappe._dict(filters or {})
 	if not filters.from_date or not filters.to_date:
 		frappe.throw(_("Please set From Date and To Date."))
+	if filters.inward_type == "Bulk Inward":
+		return bulk_inward.execute(filters)
 
 	data = [make_row(inward) for inward in get_inwards(filters)]
 	totals = get_total_rows(data)

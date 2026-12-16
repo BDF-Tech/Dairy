@@ -219,6 +219,10 @@ doc_events = {
         "on_submit": "dairy.milk_entry.custom_stock_entry.update_vc_status",
         "on_cancel": "dairy.milk_entry.custom_stock_entry.cancel_create_milk_stock_ledger"
     },
+    "Purchase Invoice": {
+        # A draft made by a Bulk Tanker Inward can be deleted
+        "on_trash": "dairy.milk_entry.doctype.tanker_inward.tanker_inward.unlink_purchase_invoice",
+    },
     "Purchase Receipt":{
         "after_insert": "dairy.milk_entry.custom_purchase_receipt.change_milk_entry_status",
         # Milk bought into a silo must state FAT/SNF; the kg follow from it.

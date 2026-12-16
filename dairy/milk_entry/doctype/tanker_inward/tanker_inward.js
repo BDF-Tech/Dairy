@@ -5,6 +5,8 @@ const BULK_MILK_SUPPLIER_GROUP = 'Bulk Milk Purchase';
 frappe.ui.form.on('Tanker Inward', {
     async refresh(frm) {
         render_amount_summary(frm);
+        render_bulk_summary(frm);
+        add_bulk_purchase_invoice_button(frm);
         // A Bulk Inward makes its own Stock Entry and Purchase Invoice on submit
         if (frm.doc.inward_type === 'Bulk Inward') return;
         try {
@@ -112,6 +114,12 @@ frappe.ui.form.on('Tanker Inward', {
                 }
             }
         })
+        frm.set_query('item_code', 'bulk_inward_items', function(){
+            return { filters: { is_stock_item: 1, is_purchase_item: 1, disabled: 0, stock_uom: ['in', ['Kg', 'Litre']] } }
+        })
+        frm.set_query('warehouse', 'bulk_inward_items', function(){
+            return { filters: { is_group: 0, disabled: 0 } }
+        })
         frm.set_query('dcs', 'milk_received_from_tanker', function(){
             return {
                 filters: {
@@ -136,18 +144,10 @@ frappe.ui.form.on('Tanker Inward', {
         set_tanker_inward_date(frm);
     },
     inward_type(frm) {
+        render_bulk_summary(frm);
         if (frm.doc.inward_type === 'Bulk Inward' && !frm.doc.tanker_inward_date) {
             frm.set_value('tanker_inward_date', frappe.datetime.get_today());
         }
-    },
-    bulk_qty_in_kg(frm) {
-        calculate_bulk_inward(frm);
-    },
-    bulk_fat(frm) {
-        calculate_bulk_inward(frm);
-    },
-    bulk_snf(frm) {
-        calculate_bulk_inward(frm);
     },
     from_date: function(frm) {
         if(frm.doc.from_date && frm.doc.to_date && frm.doc.from_shift && frm.doc.to_shift && frm.doc.milk_type && frm.doc.dcs){
@@ -198,11 +198,95 @@ function set_tanker_inward_date(frm) {
     frm.set_value('tanker_inward_date', formattedDate)
 }
 
-function calculate_bulk_inward(frm) {
-    const kg = flt(frm.doc.bulk_qty_in_kg);
-    frm.set_value('bulk_qty_in_litre', kg_to_litre(kg));
-    frm.set_value('bulk_kg_fat', (kg * flt(frm.doc.bulk_fat)) / 100);
-    frm.set_value('bulk_kg_snf', (kg * flt(frm.doc.bulk_snf)) / 100);
+// Same sums as calculate_bulk_inward in tanker_inward.py, which works them out again on save
+const BULK_FIELDS = ['qty_in_kg', 'qty_in_litre', 'fat', 'snf', 'kg_fat', 'kg_snf', 'amount'];
+
+function calculate_bulk_row(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    ['bill', 'received'].forEach(stage => {
+        const kg = flt(row[`${stage}_qty_in_kg`], 3);
+        const litre = flt(kg_to_litre(kg), 3);
+        row[`${stage}_qty_in_litre`] = litre;
+        row[`${stage}_kg_fat`] = flt(kg * flt(row[`${stage}_fat`]) / 100, 3);
+        row[`${stage}_kg_snf`] = flt(kg * flt(row[`${stage}_snf`]) / 100, 3);
+        row[`${stage}_amount`] = flt((row.rate_per === 'Litre' ? litre : kg) * flt(row.rate), 2);
+    });
+    BULK_FIELDS.forEach(field => {
+        row[`diff_${field}`] = flt(flt(row[`received_${field}`]) - flt(row[`bill_${field}`]), 3);
+    });
+    frm.refresh_field('bulk_inward_items');
+    render_bulk_summary(frm);
+}
+
+const bulk_item_events = {
+    item_code: (frm) => render_bulk_summary(frm),
+    bulk_inward_items_remove: (frm) => render_bulk_summary(frm),
+    bill_qty_in_litre: (frm, cdt, cdn) => set_bulk_kg(frm, cdt, cdn, 'bill'),
+    received_qty_in_litre: (frm, cdt, cdn) => set_bulk_kg(frm, cdt, cdn, 'received')
+};
+['rate', 'rate_per', 'bill_qty_in_kg', 'bill_fat', 'bill_snf', 'received_qty_in_kg', 'received_fat', 'received_snf']
+    .forEach(field => { bulk_item_events[field] = calculate_bulk_row; });
+frappe.ui.form.on('Tanker Inward Bulk Item', bulk_item_events);
+
+// KG is the base: a typed Litre is turned into KG
+function set_bulk_kg(frm, cdt, cdn, stage) {
+    const row = locals[cdt][cdn];
+    row[`${stage}_qty_in_kg`] = flt(flt(row[`${stage}_qty_in_litre`]) * 1.03, 3);
+    calculate_bulk_row(frm, cdt, cdn);
+}
+
+function render_bulk_summary(frm) {
+    const field = frm.get_field('bulk_summary');
+    if (!field) return;
+    const items = frm.doc.inward_type === 'Bulk Inward' ? (frm.doc.bulk_inward_items || []) : [];
+    if (!items.length) {
+        field.$wrapper.html('');
+        return;
+    }
+    const money = (value) => format_currency(value, frappe.defaults.get_default('currency'), 2);
+    const line = (name, span, label, v, signed) => {
+        const cell = (value, precision) => {
+            const colour = signed && value < 0 ? 'color: var(--red-600);' : signed && value > 0 ? 'color: var(--green-600);' : '';
+            return `<td class="text-right" style="${colour}">${precision === 'money' ? money(value) : format_number(value, null, precision)}</td>`;
+        };
+        return `<tr style="${signed ? 'font-weight: 600;' : ''}">
+            ${span ? `<td rowspan="3" style="vertical-align: middle;">${name}</td>` : ''}
+            <td>${label}</td>
+            ${cell(v.qty_in_kg, 2)}${cell(v.qty_in_litre, 2)}${cell(v.fat, 2)}${cell(v.snf, 2)}
+            ${cell(v.kg_fat, 3)}${cell(v.kg_snf, 3)}${cell(v.amount, 'money')}
+        </tr>`;
+    };
+    const group = (name, bill, received) => {
+        const diff = {};
+        BULK_FIELDS.forEach(f => { diff[f] = flt(received[f] - bill[f], 3); });
+        return line(name, true, __('As Per Bill'), bill) + line(name, false, __('Received'), received)
+            + line(name, false, __('Difference'), diff, true);
+    };
+    const pick = (row, stage) => Object.fromEntries(BULK_FIELDS.map(f => [f, flt(row[`${stage}_${f}`])]));
+    const total = (stage) => {
+        const t = Object.fromEntries(BULK_FIELDS.map(f => [f, items.reduce((sum, row) => sum + flt(row[`${stage}_${f}`]), 0)]));
+        t.fat = t.qty_in_kg ? t.kg_fat / t.qty_in_kg * 100 : 0;
+        t.snf = t.qty_in_kg ? t.kg_snf / t.qty_in_kg * 100 : 0;
+        return t;
+    };
+    let body = items.map(row =>
+        group(frappe.utils.escape_html(row.item_name || row.item_code || ''), pick(row, 'bill'), pick(row, 'received'))).join('');
+    if (items.length > 1) body += group(`<b>${__('Total')}</b>`, total('bill'), total('received'));
+    const heads = ['KG', 'Litre', 'FAT %', 'SNF %', 'KG FAT', 'KG SNF', 'Amount'];
+    field.$wrapper.html(`<div style="overflow-x: auto;">
+        <table class="table table-bordered table-sm" style="margin-bottom: 6px;">
+            <thead><tr><th>${__('Item')}</th><th></th>${heads.map(h => `<th class="text-right">${__(h)}</th>`).join('')}</tr></thead>
+            <tbody>${body}</tbody>
+        </table></div>`);
+}
+
+// Only when the draft Purchase Invoice made on submit was deleted
+function add_bulk_purchase_invoice_button(frm) {
+    if (frm.doc.docstatus !== 1 || frm.doc.inward_type !== 'Bulk Inward' || frm.doc.purchase_invoice
+        || !(frm.doc.bulk_inward_items || []).length || !frappe.model.can_create('Purchase Invoice')) return;
+    frm.add_custom_button(__('Create Purchase Invoice'), () => {
+        frm.call({ method: 'make_bulk_purchase_invoice', doc: frm.doc, freeze: true }).then(() => frm.reload_doc());
+    });
 }
 
 function get_milk_entry_data(frm) {

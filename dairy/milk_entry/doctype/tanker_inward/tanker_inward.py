@@ -5,10 +5,30 @@ from frappe.utils import flt
 # All quantities are calculated in KG. Litre fields are display only: litre = kg / KG_PER_LITRE
 KG_PER_LITRE = 1.03
 BULK_MILK_SUPPLIER_GROUP = "Bulk Milk Purchase"
+KG_TO_LITRE_FACTOR = 0.9709
+BULK_MANDATORY_FIELDS = (
+	"rate", "bill_qty_in_kg", "bill_fat", "bill_snf", "received_qty_in_kg", "received_fat", "received_snf",
+)
 
 
 def kg_to_litre(kg):
 	return flt(kg) / KG_PER_LITRE
+
+
+def get_milk_conversion_factor(item_code, uom):
+	"""Stock UOM per Kg / Litre of a milk item. Skim Milk has no Kg in its UOM table, so it is worked out here."""
+	stock_uom = frappe.get_cached_value("Item", item_code, "stock_uom")
+	if stock_uom not in ("Kg", "Litre"):
+		frappe.throw(f"Item {item_code} is stocked in {stock_uom}. A Bulk Inward needs an Item stocked in Kg or Litre")
+	if uom == stock_uom:
+		return 1
+	return KG_TO_LITRE_FACTOR if uom == "Kg" else KG_PER_LITRE
+
+
+def unlink_purchase_invoice(doc, method=None):
+	"""Purchase Invoice on_trash: the Tanker Inward that made it must not block the delete."""
+	for name in frappe.get_all("Tanker Inward", {"purchase_invoice": doc.name}, pluck="name"):
+		frappe.db.set_value("Tanker Inward", name, "purchase_invoice", None, update_modified=False)
 
 
 def get_milk_rate(dcs, milk_type, date, bmc=None):
@@ -141,20 +161,17 @@ class TankerInward(Document):
 			self.material_transfer_from_tanker_to_loss(round(abs(diff_qty), 3))
 
 	def submit_bulk_inward(self):
-		# Bulk milk bought from a supplier: it goes straight into the plant warehouse,
-		# and a draft Purchase Invoice is made for accounts to set the real rate and submit
-		if not self.plant_warehouse:
-			frappe.throw("Plant Warehouse is Mandatory")
-
+		# Bulk milk bought from a supplier: the received milk of every item goes straight into its
+		# warehouse, and one draft Purchase Invoice with all the items is made for accounts to submit
 		self.create_stock_entry(
 			stock_entry_type="Material Receipt",
 			items=[{
-				"item_code": self.get_item(),
-				"qty": flt(self.bulk_qty_in_kg, 3),
+				"item_code": row.item_code,
+				"qty": flt(row.received_qty_in_kg, 3),
 				"uom": "Kg",
-				"conversion_factor": 0.9709,
-				"t_warehouse": self.plant_warehouse
-			}],
+				"conversion_factor": get_milk_conversion_factor(row.item_code, "Kg"),
+				"t_warehouse": row.warehouse,
+			} for row in self.bulk_inward_items],
 			user_remark=self.vehicle_number
 		)
 		self.purchase_invoice = self.create_bulk_purchase_invoice()
@@ -170,29 +187,82 @@ class TankerInward(Document):
 		pi.due_date = self.tanker_inward_date
 		pi.update_stock = 0
 		pi.custom_tanker_inward = self.name
-		pi.remarks = (
-			f"Bulk milk from Tanker Inward {self.name}: {flt(self.bulk_qty_in_kg, 3)} KG, "
-			f"FAT {flt(self.bulk_fat, 2)} / SNF {flt(self.bulk_snf, 2)}, "
-			f"KG FAT {flt(self.bulk_kg_fat, 3)} / KG SNF {flt(self.bulk_kg_snf, 3)}"
-		)
-		pi.append("items", {
-			"item_code": self.get_item(),
-			"qty": flt(self.bulk_qty_in_kg, 3),
-			"uom": "Kg",
-			"conversion_factor": 0.9709,
-			"rate": flt(self.bulk_rate),
-			"cost_center": self.cost_center,
-		})
+		remarks = [f"Bulk milk from Tanker Inward {self.name}"]
+		for row in self.bulk_inward_items:
+			per_litre = row.rate_per == "Litre"
+			uom = "Litre" if per_litre else "Kg"
+			pi.append("items", {
+				"item_code": row.item_code,
+				"qty": flt(row.received_qty_in_litre if per_litre else row.received_qty_in_kg, 3),
+				"uom": uom,
+				"conversion_factor": get_milk_conversion_factor(row.item_code, uom),
+				"rate": flt(row.rate),
+				"cost_center": self.cost_center,
+			})
+			remarks.append(
+				f"{row.item_name or row.item_code}: "
+				f"Bill {flt(row.bill_qty_in_kg, 3)} KG, FAT {flt(row.bill_fat, 2)} / SNF {flt(row.bill_snf, 2)}; "
+				f"Received {flt(row.received_qty_in_kg, 3)} KG, FAT {flt(row.received_fat, 2)} / SNF {flt(row.received_snf, 2)}; "
+				f"Difference {flt(row.diff_qty_in_kg, 3)} KG, Amount {flt(row.diff_amount, 2)}"
+			)
+		pi.remarks = "\n".join(remarks)
 		pi.insert()
 		return pi.name
+
+	@frappe.whitelist()
+	def make_bulk_purchase_invoice(self):
+		"""Make the draft Purchase Invoice again after the old one was deleted."""
+		self.check_permission("read")
+		if self.docstatus != 1 or not self.is_bulk_inward() or not self.bulk_inward_items:
+			frappe.throw("Purchase Invoice can be made only from a submitted Bulk Inward with items")
+		existing = frappe.db.get_value(
+			"Purchase Invoice", {"custom_tanker_inward": self.name, "docstatus": ["<", 2]}
+		)
+		if existing:
+			frappe.throw(f"Purchase Invoice {existing} already exists for this Tanker Inward")
+		self.db_set("purchase_invoice", self.create_bulk_purchase_invoice())
+		return self.purchase_invoice
+
+	def before_cancel(self):
+		submitted = frappe.db.get_value("Purchase Invoice", {"custom_tanker_inward": self.name, "docstatus": 1})
+		if submitted:
+			frappe.throw(f"Cancel Purchase Invoice {submitted} first, then cancel this Tanker Inward")
+
+	def on_cancel(self):
+		self.delete_draft_purchase_invoices()
+
+	def on_trash(self):
+		self.delete_draft_purchase_invoices()
+		# Frappe blocks the delete even for cancelled linked documents, so take the link off those
+		for doctype in ("Purchase Invoice", "Stock Entry"):
+			for name in frappe.get_all(doctype, {"custom_tanker_inward": self.name, "docstatus": 2}, pluck="name"):
+				frappe.db.set_value(doctype, name, "custom_tanker_inward", None, update_modified=False)
+
+	def delete_draft_purchase_invoices(self):
+		"""The draft Purchase Invoice was made by this document, so it goes with it."""
+		for name in frappe.get_all("Purchase Invoice", {"custom_tanker_inward": self.name, "docstatus": 0}, pluck="name"):
+			if not frappe.has_permission("Purchase Invoice", "delete", doc=name):
+				frappe.msgprint(f"Draft Purchase Invoice {name} is not deleted, as you do not have the Delete permission")
+				continue
+			# unlink_purchase_invoice takes the link off this Tanker Inward
+			frappe.delete_doc("Purchase Invoice", name)
+			if self.purchase_invoice == name:
+				self.purchase_invoice = None
 
 	def validate_bulk_inward(self):
 		if self.supplier and frappe.db.get_value("Supplier", self.supplier, "supplier_group") != BULK_MILK_SUPPLIER_GROUP:
 			frappe.throw(f"Supplier {self.supplier} is not in Supplier Group {BULK_MILK_SUPPLIER_GROUP}")
-		if flt(self.bulk_qty_in_kg) <= 0:
-			frappe.throw("Qty in KG must be greater than 0 for a Bulk Inward")
-		if flt(self.bulk_fat) <= 0 or flt(self.bulk_snf) <= 0:
-			frappe.throw("FAT and SNF are Mandatory for a Bulk Inward")
+		if not self.bulk_inward_items:
+			frappe.throw("Add at least one Item for a Bulk Inward")
+
+		for row in self.bulk_inward_items:
+			row.warehouse = row.warehouse or self.plant_warehouse
+			if not row.warehouse:
+				frappe.throw(f"Row {row.idx}: set a Warehouse, or the Plant Warehouse")
+			for fieldname in BULK_MANDATORY_FIELDS:
+				if flt(row.get(fieldname)) <= 0:
+					frappe.throw(f"Row {row.idx}: {row.meta.get_label(fieldname)} must be greater than 0")
+			get_milk_conversion_factor(row.item_code, "Kg")
 
 		# A Bulk Inward has no DCS / CP / tanker milk
 		self.cp_collection = 0
@@ -205,10 +275,32 @@ class TankerInward(Document):
 			self.set(table, [])
 
 	def calculate_bulk_inward(self):
-		kg = flt(self.bulk_qty_in_kg)
-		self.bulk_qty_in_litre = kg_to_litre(kg)
-		self.bulk_kg_fat = kg * flt(self.bulk_fat) / 100
-		self.bulk_kg_snf = kg * flt(self.bulk_snf) / 100
+		for row in self.bulk_inward_items:
+			for stage in ("bill", "received"):
+				kg = flt(row.get(f"{stage}_qty_in_kg"), 3)
+				litre = flt(kg_to_litre(kg), 3)
+				row.set(f"{stage}_qty_in_kg", kg)
+				row.set(f"{stage}_qty_in_litre", litre)
+				row.set(f"{stage}_kg_fat", flt(kg * flt(row.get(f"{stage}_fat")) / 100, 3))
+				row.set(f"{stage}_kg_snf", flt(kg * flt(row.get(f"{stage}_snf")) / 100, 3))
+				row.set(f"{stage}_amount", flt((litre if row.rate_per == "Litre" else kg) * flt(row.rate), 2))
+			for field in ("qty_in_kg", "qty_in_litre", "fat", "snf", "kg_fat", "kg_snf", "amount"):
+				row.set(f"diff_{field}", flt(flt(row.get(f"received_{field}")) - flt(row.get(f"bill_{field}")), 3))
+
+		def total(fieldname):
+			return sum(flt(row.get(fieldname)) for row in self.bulk_inward_items)
+
+		self.bulk_qty_in_kg = total("received_qty_in_kg")
+		self.bulk_qty_in_litre = total("received_qty_in_litre")
+		self.bulk_kg_fat = total("received_kg_fat")
+		self.bulk_kg_snf = total("received_kg_snf")
+		self.bulk_fat = self.bulk_kg_fat / self.bulk_qty_in_kg * 100
+		self.bulk_snf = self.bulk_kg_snf / self.bulk_qty_in_kg * 100
+		self.bulk_bill_qty_in_kg = total("bill_qty_in_kg")
+		self.bulk_diff_qty_in_kg = total("diff_qty_in_kg")
+		self.bulk_bill_amount = total("bill_amount")
+		self.bulk_received_amount = total("received_amount")
+		self.bulk_diff_amount = total("diff_amount")
 
 	def material_receipt_to_tanker(self, qty):
 		self.create_stock_entry(

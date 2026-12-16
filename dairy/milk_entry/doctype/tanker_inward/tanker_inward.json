@@ -114,6 +114,9 @@
   "column_break_qxar",
   "sr_kg_snf",
   "bulk_inward_section",
+  "bulk_inward_items",
+  "bulk_summary",
+  "bulk_total_section",
   "bulk_qty_in_kg",
   "column_break_bulk1",
   "bulk_qty_in_litre",
@@ -127,6 +130,16 @@
   "bulk_kg_snf",
   "column_break_bulk6",
   "column_break_bulk7",
+  "bulk_amount_section",
+  "bulk_bill_qty_in_kg",
+  "cb_bulk_amt1",
+  "bulk_diff_qty_in_kg",
+  "cb_bulk_amt2",
+  "bulk_bill_amount",
+  "cb_bulk_amt3",
+  "bulk_received_amount",
+  "cb_bulk_amt4",
+  "bulk_diff_amount",
   "section_break_utmo",
   "bulk_rate",
   "cost_center",
@@ -889,7 +902,7 @@
    "fieldname": "bulk_qty_in_kg",
    "fieldtype": "Float",
    "label": "Qty in KG",
-   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+   "read_only": 1
   },
   {
    "fieldname": "column_break_bulk1",
@@ -909,7 +922,7 @@
    "fieldname": "bulk_fat",
    "fieldtype": "Float",
    "label": "FAT",
-   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+   "read_only": 1
   },
   {
    "fieldname": "column_break_bulk3",
@@ -919,7 +932,7 @@
    "fieldname": "bulk_snf",
    "fieldtype": "Float",
    "label": "SNF",
-   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+   "read_only": 1
   },
   {
    "fieldname": "column_break_bulk4",
@@ -946,11 +959,12 @@
    "fieldtype": "Column Break"
   },
   {
-   "default": "1",
-   "description": "Dummy rate for the draft Purchase Invoice. Accounts set the real rate on the Purchase Invoice.",
+   "description": "Rate used before the item table was added",
    "fieldname": "bulk_rate",
    "fieldtype": "Currency",
-   "label": "Rate per KG"
+   "label": "Rate per KG",
+   "read_only": 1,
+   "depends_on": "eval:doc.inward_type=='Bulk Inward' && doc.docstatus && !(doc.bulk_inward_items || []).length"
   },
   {
    "fieldname": "column_break_bulk7",
@@ -968,6 +982,76 @@
   {
    "fieldname": "section_break_utmo",
    "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "bulk_inward_items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Tanker Inward Bulk Item",
+   "mandatory_depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "bulk_summary",
+   "fieldtype": "HTML",
+   "label": "Bulk Summary"
+  },
+  {
+   "fieldname": "bulk_total_section",
+   "fieldtype": "Section Break",
+   "label": "Bulk Inward Total (Received)",
+   "depends_on": "eval:doc.inward_type=='Bulk Inward'"
+  },
+  {
+   "fieldname": "bulk_amount_section",
+   "fieldtype": "Section Break",
+   "label": "Bulk Inward Amount",
+   "depends_on": "eval:doc.inward_type=='Bulk Inward' && (doc.bulk_inward_items || []).length"
+  },
+  {
+   "fieldname": "bulk_bill_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Bill KG",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_bulk_amt1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_diff_qty_in_kg",
+   "fieldtype": "Float",
+   "label": "Difference KG",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_bulk_amt2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_bill_amount",
+   "fieldtype": "Currency",
+   "label": "Bill Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_bulk_amt3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_received_amount",
+   "fieldtype": "Currency",
+   "label": "Received Amount (Purchase Invoice)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_bulk_amt4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bulk_diff_amount",
+   "fieldtype": "Currency",
+   "label": "Difference Amount",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
@@ -983,7 +1067,7 @@
    "link_fieldname": "custom_tanker_inward"
   }
  ],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-16 23:00:00.000000",
  "modified_by": "sanskar@bastardairyfarm.com",
  "module": "Milk Entry",
  "name": "Tanker Inward",
