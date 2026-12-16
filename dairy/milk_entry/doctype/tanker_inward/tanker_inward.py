@@ -1,6 +1,7 @@
 import frappe
 from frappe.model.document import Document
 from frappe.utils import flt
+from frappe.utils.background_jobs import is_job_enqueued
 
 # All quantities are calculated in KG. Litre fields are display only: litre = kg / KG_PER_LITRE
 KG_PER_LITRE = 1.03
@@ -1077,3 +1078,40 @@ def recalculate_amounts(from_date=None, to_date=None):
 			frappe.db.commit()
 	frappe.db.commit()
 	return len(names)
+
+
+@frappe.whitelist()
+def start_recalculate_amounts(from_date, to_date):
+	"""Recalculate Amounts button of the Tanker Inward Summary: same work, in the background."""
+	frappe.has_permission("Tanker Inward", "write", throw=True)
+	from_date, to_date = frappe.utils.getdate(from_date), frappe.utils.getdate(to_date)
+	if from_date > to_date:
+		frappe.throw("From Date can not be after To Date")
+
+	job_id = "tanker_inward_recalculate_amounts"
+	if is_job_enqueued(job_id):
+		frappe.throw("A recalculation is already running. Please wait for it to finish")
+	frappe.enqueue(
+		recalculate_amounts_and_notify,
+		queue="long",
+		timeout=3600,
+		job_id=job_id,
+		deduplicate=True,
+		from_date=str(from_date),
+		to_date=str(to_date),
+		user=frappe.session.user,
+	)
+
+
+def recalculate_amounts_and_notify(from_date, to_date, user):
+	period = f"{frappe.utils.formatdate(from_date)} to {frappe.utils.formatdate(to_date)}"
+	try:
+		count = recalculate_amounts(from_date, to_date)
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error("Tanker Inward: recalculate amounts failed")
+		frappe.db.commit()
+		message, title, indicator = f"Recalculation for {period} stopped with an error. See Error Log.", "Recalculation Failed", "red"
+	else:
+		message, title, indicator = f"{count} Tanker Inwards recalculated for {period}. Refresh the report.", "Recalculation Done", "green"
+	frappe.publish_realtime("msgprint", {"message": message, "title": title, "indicator": indicator}, user=user)

@@ -28,6 +28,29 @@ frappe.query_reports["Tanker Inward Summary"] = {
 		{ label: __("Show"), fieldname: "show", fieldtype: "Select", options: "Summary\nDetailed", default: "Summary" },
 	],
 
+	onload(report) {
+		if (!frappe.model.can_write("Tanker Inward")) return;
+		report.page.add_inner_button(__("Recalculate Amounts"), () => {
+			const from_date = report.get_filter_value("from_date");
+			const to_date = report.get_filter_value("to_date");
+			if (!from_date || !to_date) {
+				frappe.msgprint(__("Please set From Date and To Date."));
+				return;
+			}
+			frappe.confirm(
+				__("Work out the amounts again for all submitted Own Collection Tanker Inwards from {0} to {1}? The current Milk Rates and default rates are used. Stock is not changed.", [
+					frappe.datetime.str_to_user(from_date),
+					frappe.datetime.str_to_user(to_date),
+				]),
+				() => frappe.call({
+					method: "dairy.milk_entry.doctype.tanker_inward.tanker_inward.start_recalculate_amounts",
+					args: { from_date, to_date },
+					freeze: true,
+				}).then(() => frappe.show_alert({ message: __("Started. You will get a message when it is done."), indicator: "blue" }))
+			);
+		});
+	},
+
 	formatter(value, row, column, data, default_formatter) {
 		if (data && data.is_total && column.fieldname === "id") {
 			return `<b>${frappe.utils.escape_html(data.id)}</b>`;
