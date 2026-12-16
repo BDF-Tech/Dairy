@@ -1,0 +1,110 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2024-10-27 15:14:43.825807",
+ "default_view": "List",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "dcs",
+  "column_break_buwju",
+  "qty_in_kg",
+  "qty_in_liter",
+  "column_break_vdvo3",
+  "fat",
+  "snf",
+  "column_break_spmbc",
+  "kg_fat",
+  "kg_snf"
+ ],
+ "fields": [
+  {
+   "columns": 2,
+   "fieldname": "dcs",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "DCS",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_buwju",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 2,
+   "fieldname": "qty_in_liter",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qty in Litre",
+   "precision": "2",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "columns": 2,
+   "fieldname": "qty_in_kg",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Qty in KG",
+   "precision": "2"
+  },
+  {
+   "fieldname": "column_break_vdvo3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "fat",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "FAT",
+   "precision": "2",
+   "reqd": 1
+  },
+  {
+   "columns": 1,
+   "fieldname": "snf",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "SNF",
+   "precision": "2",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_spmbc",
+   "fieldtype": "Column Break"
+  },
+  {
+   "columns": 1,
+   "fieldname": "kg_fat",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "KG FAT",
+   "precision": "2"
+  },
+  {
+   "columns": 1,
+   "fieldname": "kg_snf",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "KG SNF",
+   "precision": "2"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-09-14 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Milk Entry",
+ "name": "Milk Received From Tanker",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}
