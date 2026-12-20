@@ -19,3 +19,4 @@ dairy.patches.v1_0.franchise_pos_own_items_discount
 dairy.patches.v1_0.tanker_inward_amounts
 dairy.patches.v1_0.tanker_inward_summary_no_total_row
 dairy.patches.v1_0.tanker_inward_cp_loss
+dairy.patches.v1_0.member_milk_ledger_no_total_row
