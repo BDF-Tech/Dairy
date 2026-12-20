@@ -1,486 +1,197 @@
 # Copyright (c) 2023, Dexciss Technology Pvt Ltd and contributors
 # For license information, please see license.txt
 
-import calendar
 import frappe
-from frappe import _, _dict
+from frappe import _
+from frappe.utils import flt
 
-TRANSLATIONS = frappe._dict()
+from dairy.milk_entry.milk_quantity import KG_PER_LITRE, set_quantities
+
+GROUP_FIELDS = {"DCS": "dcs_id", "Member": "member", "Shift": "shift", "Date": "date", "Status": "entry_status"}
+# From docstatus, as Milk Entry's own status field says "Submitted" on drafts too
+ENTRY_STATUS = {0: "Draft", 1: "Submitted"}
+SUM_FIELDS = ("volume", "fat_kg", "snf_kg", "clr_kg", "total", "snf_deduction", "fat_deduction", "incentive",
+	"billed_kg", "billed_amount", "amount_difference")
+
 
 def execute(filters=None):
-	columns = get_columns(filters)
-	data = get_data(filters, columns)
-	# chart = get_chart_data(data,filters)
-	update_total()
+	filters = frappe._dict(filters or {})
+	if not filters.from_date or not filters.to_date:
+		frappe.throw(_("Please set From Date and To Date."))
 
-	return columns, data 
+	entries = get_entries(filters)
+	group_field = GROUP_FIELDS.get((filters.group_by or "").strip())
+	return get_columns(), get_rows(entries, group_field)
 
 
-def update_translations():
-	TRANSLATIONS.update(
-		dict(OPENING=_("Opening"), TOTAL=_("Total"), CLOSING_TOTAL=_("Closing (Opening + Total)"))
+def get_entries(filters):
+	"""Every draft and submitted Milk Entry once, with the Purchase Invoice it was billed in, if any."""
+	conditions = ["me.docstatus < 2", "me.date BETWEEN %(from_date)s AND %(to_date)s"]
+	values = {"from_date": filters.from_date, "to_date": filters.to_date}
+	for key, column in (("dcs", "dcs_id"), ("member", "member"), ("shift", "shift")):
+		value = (filters.get(key) or "").strip()
+		if value:
+			conditions.append(f"me.{column} = %({key})s")
+			values[key] = value
+	for docstatus, status in ENTRY_STATUS.items():
+		if filters.get("status") == status:
+			conditions.append(f"me.docstatus = {docstatus}")
+
+	rows = frappe.db.sql(
+		f"""
+		SELECT
+			me.name, me.docstatus, me.date, me.shift, me.member, sp.supplier_name AS member_name, me.dcs_id,
+			me.volume, me.litre, me.fat, me.fat_kg, me.snf, me.snf_kg, me.clr, me.clr_kg, me.total,
+			me.snf_deduction, me.fat_deduction, me.incentive
+		FROM `tabMilk Entry` me
+		LEFT JOIN `tabSupplier` sp ON sp.name = me.member
+		WHERE {" AND ".join(conditions)}
+		ORDER BY me.date, FIELD(me.shift, 'Morning', 'Evening'), me.dcs_id, me.member, me.name
+		""",
+		values,
+		as_dict=True,
 	)
 
-def get_columns(filters):
-	columns = [
-			{"label": _("Date"), "fieldname": "date", "fieldtype": "Date", "width": 150},
-			{"label": _("Shift"), "fieldname": "shift", "fieldtype": "Data", "width": 150},
-			{"label": _("Member"), "fieldname": "member", "fieldtype": "Link", "options":"Supplier", "width": 150},
-			{"label": _("Member Name"), "fieldname": "member_name", "fieldtype": "Data", "width": 150},
-			{"label": _("DCS"), "fieldname": "dcs_id", "fieldtype": "Data", "width": 150,'precision': 2},
-			{"label": _("Ltr"), "fieldname": "volume", "fieldtype": "Float", "width": 150,'precision': 2},
-			{"label": _("Weight(in kg)"), "fieldname": "litre", "fieldtype": "Float", "width": 150,'precision': 2},
-			{"label": _("Fat%"), "fieldname": "fat", "fieldtype": "Percent", "width": 150,'precision': 2},
-			{"label": _("Fat(in kg)"), "fieldname": "fat_kg", "fieldtype": "Float", "width": 150,'precision': 2},
-			{"label": _("SNF%"), "fieldname": "snf", "fieldtype": "Percent", "width": 150,'precision': 2},
-			{"label": _("SNF(in kg)"), "fieldname": "snf_kg", "fieldtype": "Float", "width": 150,'precision': 2},
-			{"label": _("CLR%"), "fieldname": "clr", "fieldtype": "Percent", "width": 150,'precision': 2},
-			{"label": _("CLR(in kg)"), "fieldname": "clr_kg", "fieldtype": "Float", "width": 150,'precision': 2},
-			{"label": _("Rate"), "fieldname": "unit_price", "fieldtype": "Currency", "width": 150,'precision': 2},
-			{"label": _("Amount"), "fieldname": "total", "fieldtype": "Currency", "width": 150,'precision': 2},
-			{"label": _("SNF Deduction"), "fieldname": "snf_deduction", "fieldtype": "Currency", "width": 150,'precision': 2},
-			{"label": _("FAT Deduction"), "fieldname": "fat_deduction", "fieldtype": "Currency", "width": 150,'precision': 2},
-			{"label": _("Incentive"), "fieldname": "incentive", "fieldtype": "Currency", "width": 150,'precision': 2},
-			{"label": _("Purchase Invoice"), "fieldname": "parent", "fieldtype": "Link","options":"Purchase Invoice", "width": 150},
-			{"label": _("Purchase Invoice status"), "fieldname": "status", "fieldtype": "Link","options":"Purchase Invoice", "width": 150},
-			# {"label": _("SNF Deduction"), "fieldname": "snf_deduction", "fieldtype": "Currency", "width": 150},
-	]
-	return columns
+	names = [row.name for row in rows]
+	invoices = get_invoices(names)
+	billing_rates = get_billing_rates(names)
+	for row in rows:
+		row.entry_status = ENTRY_STATUS[row.docstatus]
+		recorded_quantity = flt(row.volume)  # litres until May 2026, rates were per litre then
+		set_quantities(row)
+		row.volume, row.litre = row.kg, row.qty_litre  # the columns Qty (KG) and Litre
+		row.unit_price = get_rate(row)
+		invoice = invoices.get(row.name)
+		row.parent = invoice.parent if invoice else None
+		row.status = invoice.status if invoice else _("Not Invoiced")
+		if row.name in billing_rates:
+			row.billed_kg = row.volume
+			row.billed_amount = recorded_quantity * billing_rates[row.name]
+			row.billing_rate = row.billed_amount / row.billed_kg if row.billed_kg else 0
+			# Under a paisa per KG is only rounding
+			difference = row.billing_rate - row.unit_price
+			row.rate_difference = difference if abs(difference) >= 0.01 else 0
+			row.amount_difference = row.rate_difference * row.billed_kg
+	return rows
 
 
-def get_data(filters, columns):
-	conditions = get_conditions(filters)
-	group_by = get_group_by(filters)
-	totals = get_totals_dict()
-	data =[]
-	from_date = filters.get('from_date')
-	to_date = filters.get('to_date')
-	result=[]
-	if not filters.get('group_by'):
-		result = frappe.db.sql("""select pi.parent,
-									p.status,
-									me.name,
-									me.date,
-									me.shift,
-									me.member,
-        							sp.supplier_name as member_name,
-									me.dcs_id,
-									sum(me.volume) as volume,
-									sum(me.fat) as fat,
-									sum(me.fat_kg) as fat_kg,
-									sum(me.snf) as snf,
-									sum(me.snf_kg) as snf_kg,
-									sum(me.clr) as clr,
-									sum(me.clr_kg) as clr_kg,
-									sum(me.litre) as litre,
-									sum(me.unit_price) as unit_price,
-									sum(me.total) as total,
-									sum(me.snf_deduction) as snf_deduction,
-									sum(me.fat_deduction) as fat_deduction,
-									sum(me.incentive) as incentive
-									from `tabMilk Entry` as me
-    								join `tabSupplier` as sp on sp.name = me.member
-									join `tabPurchase Receipt` as pr on pr.milk_entry = me.name
-									left outer join `tabPurchase Invoice Item` as pi on pi.purchase_receipt = pr.name and pi.docstatus = 1
-									left outer join `tabPurchase Invoice` as p on p.name = pi.parent and p.docstatus = 1
-									{conditions} group by me.date , me.member ,me.shift
-									order by me.date asc 
-									""".format(conditions=conditions), as_dict=True)
-		
-		return result
-	
-	if filters.get('group_by'):
-		gb = filters.get('group_by')
-		final_data = []
-		if gb == 'DCS':
-			dcs = frappe.db.sql(''' select distinct(dcs_id) as dcs_id from `tabMilk Entry` as me {conditions}'''
-									.format(conditions=conditions),as_dict=1)
-			for d in dcs:
-				result = frappe.db.sql("""select pi.parent,
-												p.status,
-												me.name,
-												me.date,
-												me.shift,
-												me.member,
-            									sp.supplier_name as member_name,
-												me.dcs_id as dcs_w,
-												me.volume as volume,
-												me.fat as fat,
-												me.fat_kg as fat_kg,
-												me.snf as snf,
-												me.snf_kg as snf_kg,
-												me.clr as clr,
-												me.clr_kg as clr_kg,
-												me.litre as litre,
-												me.unit_price as unit_price,
-												me.total as total,
-												me.snf_deduction as snf_deduction,
-												me.fat_deduction as fat_deduction,
-												me.incentive as incentive
-												from `tabMilk Entry` as me
-												join `tabSupplier` as sp on sp.name = me.member
-												join `tabPurchase Receipt` as pr on pr.milk_entry = me.name
-												join `tabPurchase Invoice Item` as pi on pi.purchase_receipt = pr.name and pi.docstatus = 1
-												join `tabPurchase Invoice` as p on p.name = pi.parent and p.docstatus = 1 and me.dcs_id="{0}"
-												{conditions} group by me.name
-												order by me.date asc 
-												""".format(d.get("dcs_id"),conditions=conditions), as_dict=True)
-
-				
-				dic = []
-				volume = 0.0
-				fat = 0
-				fat_kg = 0.0
-				snf = 0
-				snf_kg = 0.0
-				clr = 0
-				clr_kg = 0.0
-				litre = 0.0
-				rate = 0
-				amount= 0
-				incentive = 0
-				fat_deduction = 0
-				snf_deduction = 0
-				for j in result:
-					
-					volume += float(j.get('volume'))
-					fat += float(j.get('fat'))
-					fat_kg += float(j.get('fat_kg'))
-					snf += float(j.get('snf'))
-					snf_kg += float(j.get('snf_kg'))
-					clr += float(j.get('clr'))
-					clr_kg += float(j.get('clr_kg'))
-					litre += float(j.get('litre'))
-					rate += float(j.get('unit_price'))
-					amount += float(j.get('total'))
-					incentive += float(j.get('incentive'))
-					fat_deduction += float(j.get('fat_deduction'))
-					snf_deduction += float(j.get('snf_deduction'))
-
-				for r in result:
-					
-					if {'dcs_id':r.get('dcs_w') , 'volume' : volume,'fat':fat,'fat_kg':fat_kg,
-	 						'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-							'total':amount,'incentive':incentive,
-							'fat_deduction':fat_deduction,'snf_deduction':snf_deduction} not in final_data:
-						
-						final_data.append({'dcs_id':r.get('dcs_w'),'volume':volume,'fat':fat,'fat_kg':fat_kg,
-			 									'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-												'total':amount,'incentive':incentive,
-												'fat_deduction':fat_deduction,'snf_deduction':snf_deduction})
-
-
-						
-					# for j in final_data:
-					if r not in final_data:
-						final_data.append(r)
-
-				
-			return final_data
-				
-
-		if gb == 'Member':
-			final_data = []
-			memb = frappe.db.sql(''' select distinct(member) as member from `tabMilk Entry` as me {conditions}'''
-									.format(conditions=conditions),as_dict=1)
-			for m in memb:
-			
-				result = frappe.db.sql("""select pi.parent,
-												p.status,
-												me.name,
-												me.date,
-												me.shift,
-												me.member as mem,
-												sp.supplier_name as member_name,
-												me.dcs_id,
-												me.volume as volume,
-												me.fat as fat,
-												me.fat_kg as fat_kg,
-												me.snf as snf,
-												me.snf_kg as snf_kg,
-												me.clr as clr,
-												me.clr_kg as clr_kg,
-												me.litre as litre,
-												me.unit_price as unit_price,
-												me.total as total,
-												me.snf_deduction as snf_deduction,
-												me.fat_deduction as fat_deduction,
-												me.incentive as incentive
-												from `tabMilk Entry` as me
-												join `tabPurchase Receipt` as pr on pr.milk_entry = me.name
-												join `tabSupplier` as sp on sp.name = me.member
-												left outer join `tabPurchase Invoice Item` as pi on pi.purchase_receipt = pr.name and pi.docstatus = 1
-												join `tabPurchase Invoice` as p on p.name = pi.parent and p.docstatus = 1 and me.member="{0}"
-												{conditions} 
-												order by me.date asc 
-												""".format(m.get("member"),conditions=conditions), as_dict=True)
-
-				volume = 0.0
-				fat = 0
-				fat_kg = 0.0
-				snf = 0
-				snf_kg = 0.0
-				clr = 0
-				clr_kg = 0.0
-				litre = 0.0
-				rate = 0
-				amount= 0
-				incentive = 0
-				fat_deduction = 0
-				snf_deduction = 0
-				for j in result:
-					
-					volume += float(j.get('volume'))
-					fat += float(j.get('fat'))
-					fat_kg += float(j.get('fat_kg'))
-					snf += float(j.get('snf'))
-					snf_kg += float(j.get('snf_kg'))
-					clr += float(j.get('clr'))
-					clr_kg += float(j.get('clr_kg'))
-					litre += float(j.get('litre'))
-					rate += float(j.get('unit_price'))
-					amount += float(j.get('total'))
-					incentive += float(j.get('incentive'))
-					fat_deduction += float(j.get('fat_deduction'))
-					snf_deduction += float(j.get('snf_deduction'))
-
-				for r in result:
-					if {'member':r.get('mem'),'volume' : volume,'fat':fat,'fat_kg':fat_kg,
-	 						'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-							'total':amount,'incentive':incentive,
-							'fat_deduction':fat_deduction,'snf_deduction':snf_deduction} not in final_data:
-						
-						final_data.append({'member':r.get('mem'),'volume':volume,'fat':fat,'fat_kg':fat_kg,
-			 									'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-												'total':amount,'incentive':incentive,
-												'fat_deduction':fat_deduction,'snf_deduction':snf_deduction})
-						
-					# for j in final_data:
-					if r not in final_data:
-						final_data.append(r)
-				
-			return final_data
-		
-
-		if gb == 'Shift':
-			final_data = []
-			shift = frappe.db.sql(''' select distinct(shift) as shift from `tabMilk Entry` as me {conditions}'''
-									.format(conditions=conditions),as_dict=1)
-			for s in shift:
-				result = frappe.db.sql("""select pi.parent,
-												p.status,
-												me.name,
-												me.date,
-												me.shift as sft,
-												me.member,
-												sp.supplier_name as member_name,
-												me.dcs_id,
-												me.volume as volume,
-												me.fat as fat,
-												me.fat_kg as fat_kg,
-												me.snf as snf,
-												me.snf_kg as snf_kg,
-												me.clr as clr,
-												me.clr_kg as clr_kg,
-												me.litre as litre,
-												me.unit_price as unit_price,
-												me.total as total,
-												me.snf_deduction as snf_deduction,
-												me.fat_deduction as fat_deduction,
-												me.incentive as incentive
-												from `tabMilk Entry` as me
-												join `tabSupplier` as sp on sp.name = me.member
-												join `tabPurchase Receipt` as pr on pr.milk_entry = me.name
-												join `tabPurchase Invoice Item` as pi on pi.purchase_receipt = pr.name and pi.docstatus = 1
-												join `tabPurchase Invoice` as p on p.name = pi.parent and p.docstatus = 1 and me.shift = "{0}"
-												{conditions} group by me.name
-												# order by me.date asc 
-												""".format(s.get("shift"),conditions=conditions), as_dict=True)
-
-				volume = 0.0
-				fat = 0
-				fat_kg = 0.0
-				snf = 0
-				snf_kg = 0.0
-				clr = 0
-				clr_kg = 0.0
-				litre = 0.0
-				rate = 0
-				amount= 0
-				incentive = 0
-				fat_deduction = 0
-				snf_deduction = 0
-				for j in result:
-					
-					volume += float(j.get('volume'))
-					fat += float(j.get('fat'))
-					fat_kg += float(j.get('fat_kg'))
-					snf += float(j.get('snf'))
-					snf_kg += float(j.get('snf_kg'))
-					clr += float(j.get('clr'))
-					clr_kg += float(j.get('clr_kg'))
-					litre += float(j.get('litre'))
-					rate += float(j.get('unit_price'))
-					amount += float(j.get('total'))
-					incentive += float(j.get('incentive'))
-					fat_deduction += float(j.get('fat_deduction'))
-					snf_deduction += float(j.get('snf_deduction'))
-
-				for r in result:
-					if {'shift':r.get('sft'),'volume' : volume,'fat':fat,'fat_kg':fat_kg,
-	 						'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-							'total':amount,'incentive':incentive,
-							'fat_deduction':fat_deduction,'snf_deduction':snf_deduction} not in final_data:
-						
-						final_data.append({'shift':r.get('sft'),'volume':volume,'fat':fat,'fat_kg':fat_kg,
-			 									'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-												'total':amount,'incentive':incentive,
-												'fat_deduction':fat_deduction,'snf_deduction':snf_deduction})
-						
-					# for j in final_data:
-					if r not in final_data:
-						final_data.append(r)
-				
-			return final_data
-			
-
-		if gb == 'Date':
-			final_data = []
-			dt = frappe.db.sql(''' select distinct(date) as de from `tabMilk Entry` as me {conditions}'''
-									.format(conditions=conditions),as_dict=1)
-			for da in dt:
-				result = frappe.db.sql("""select pi.parent,
-												p.status,
-												me.name,
-												me.date as dt,
-												me.shift,
-												me.member,
-												sp.supplier_name as member_name,
-												me.dcs_id,
-												me.volume as volume,
-												me.fat as fat,
-												me.fat_kg as fat_kg,
-												me.snf as snf,
-												me.snf_kg as snf_kg,
-												me.clr as clr,
-												me.clr_kg as clr_kg,
-												me.litre as litre,
-												me.unit_price as unit_price,
-												me.total as total,
-												me.snf_deduction as snf_deduction,
-												me.fat_deduction as fat_deduction,
-												me.incentive as incentive
-												from `tabMilk Entry` as me
-												join `tabSupplier` as sp on sp.name = me.member
-												join `tabPurchase Receipt` as pr on pr.milk_entry = me.name
-												join `tabPurchase Invoice Item` as pi on pi.purchase_receipt = pr.name and pi.docstatus = 1
-												join `tabPurchase Invoice` as p on p.name = pi.parent and p.docstatus = 1 and me.date = "{0}"
-												{conditions} group by me.name
-												order by me.date asc 
-												""".format(da.get("de"),conditions=conditions), as_dict=True)
-
-				volume = 0.0
-				fat = 0
-				fat_kg = 0.0
-				snf = 0
-				snf_kg = 0.0
-				clr = 0
-				clr_kg = 0.0
-				litre = 0.0
-				rate = 0
-				amount= 0
-				incentive = 0
-				fat_deduction = 0
-				snf_deduction = 0
-				for j in result:
-					
-					volume += float(j.get('volume'))
-					fat += float(j.get('fat'))
-					fat_kg += float(j.get('fat_kg'))
-					snf += float(j.get('snf'))
-					snf_kg += float(j.get('snf_kg'))
-					clr += float(j.get('clr'))
-					clr_kg += float(j.get('clr_kg'))
-					litre += float(j.get('litre'))
-					rate += float(j.get('unit_price'))
-					amount += float(j.get('total'))
-					incentive += float(j.get('incentive'))
-					fat_deduction += float(j.get('fat_deduction'))
-					snf_deduction += float(j.get('snf_deduction'))
-
-				for r in result:
-					if {'date':r.get('dt'),'volume' : volume,'fat':fat,'fat_kg':fat_kg,
-	 						'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-							'total':amount,'incentive':incentive,
-							'fat_deduction':fat_deduction,'snf_deduction':snf_deduction} not in final_data:
-						
-						final_data.append({'date':r.get('dt'),'volume':volume,'fat':fat,'fat_kg':fat_kg,
-			 									'snf':snf,'snf_kg':snf_kg,'clr':clr,'clr_kg':clr_kg,'litre':litre,'unit_price':rate,
-												'total':amount,'incentive':incentive,
-												'fat_deduction':fat_deduction,'snf_deduction':snf_deduction})
-						
-					if r not in final_data:
-						final_data.append(r)
-				
-			return final_data
-
-	# return result
-
-
-def update_total():
-	TRANSLATIONS.update(
-		dict( TOTAL=_("Total"))
+def get_invoices(milk_entries):
+	"""{Milk Entry: its submitted Purchase Invoice}. Looked up on its own, as Purchase Receipt has no
+	index on milk_entry and a join would scan it once per Milk Entry."""
+	if not milk_entries:
+		return {}
+	receipts = frappe.get_all(
+		"Purchase Receipt",
+		filters={"milk_entry": ["in", milk_entries], "docstatus": 1},
+		fields=["name", "milk_entry"],
 	)
+	if not receipts:
+		return {}
+	milk_entry_of = {r.name: r.milk_entry for r in receipts}
+	invoices = frappe.db.sql(
+		"""
+		SELECT pii.purchase_receipt, pi.name AS parent, pi.status
+		FROM `tabPurchase Invoice Item` pii
+		INNER JOIN `tabPurchase Invoice` pi ON pi.name = pii.parent AND pi.docstatus = 1
+		WHERE pii.purchase_receipt IN %s
+		""",
+		(tuple(milk_entry_of),),
+		as_dict=True,
+	)
+	return {milk_entry_of[row.purchase_receipt]: row for row in invoices}
 
 
-def get_totals_dict():
-	def add_total(label):
-		return _dict(
-			date = "'{0}'".format(label),
-			volume = 0.0,
-			fat = 0,
-			snf = 0,
-			clr = 0,
-			litre = 0.0,
-			rate = 0,
-			amount= 0,
-			incentive = 0,
-			fat_deduction = 0,
-			snf_deduction = 0,
+def get_billing_rates(milk_entries):
+	"""{Milk Entry: rate applied in its submitted Farmer Billing}"""
+	if not milk_entries:
+		return {}
+	return {
+		row.milk_entry: flt(row.rate)
+		for row in frappe.db.sql(
+			"SELECT milk_entry, rate FROM `tabFarmer Billing Details` WHERE docstatus = 1 AND milk_entry IN %s",
+			(tuple(milk_entries),),
+			as_dict=True,
 		)
+	}
 
-	return _dict(
-		opening= add_total(TRANSLATIONS.OPENING),
-		total= add_total(TRANSLATIONS.TOTAL),
-		closing= add_total(TRANSLATIONS.CLOSING_TOTAL),
-	)
 
-def get_group_by(filters):
-	query = ""
+def get_rate(row):
+	return flt(row.total) / flt(row.volume) if flt(row.volume) else 0
 
-	if filters.get('group_by') == 'DCS':
-		query += """ group by me.dcs_id"""
-	if filters.get('group_by') == 'Member':
-		query += """ group by me.member"""
-	if filters.get('group_by') == 'Shift':
-		query += """ group by me.shift"""
-	if filters.get('group_by') == 'Date':
-		query += """ group by me.date"""
-	print('query---------------@@@@@@@@@@@@@@@@@@@@@@@@@',query)
-	return query
 
-def get_conditions(filters):
-	query=""
-	
-	if filters.get('from_date') and ('to_date'):
-		query  += """  where DATE(me.date) between DATE('{0}') and DATE('{1}')  and me.docstatus = 1""".format(filters.get('from_date'),filters.get('to_date'))
-	if filters.get('dcs'):
-		query += """ and  me.dcs_id = '%s'  """%filters.dcs
-	if filters.get('member'):
-		query += """ and  me.member = '%s'  """%filters.member
-	if filters.get('shift'):
-		query += """ and  me.shift = '%s'  """%filters.shift
-	# if filters.get('date'):
-	# 	query += """ and  me.date = '%s'  """%filters.date
-	print('conditions-----------***********************',query)
-	return query
+def get_rows(entries, group_field):
+	if not entries:
+		return []
+
+	rows = []
+	if group_field:
+		groups = {}
+		for entry in entries:
+			groups.setdefault(entry.get(group_field), []).append(entry)
+		for key in sorted(groups, key=lambda k: str(k or "")):
+			rows.append(get_total(groups[key], group_field))
+			rows += groups[key]
+	else:
+		rows += entries
+
+	rows.append(get_total(entries))
+	return rows
+
+
+def get_total(entries, group_field=None):
+	"""Subtotal of a group, or the total of the report. Quantities and amounts are added up;
+	FAT, SNF and CLR % and Rate are worked out from those sums, never added."""
+	total = frappe._dict(is_total=1)
+	for field in SUM_FIELDS:
+		total[field] = sum(flt(entry.get(field)) for entry in entries)
+
+	kg = total.volume
+	total.litre = kg / KG_PER_LITRE
+	total.unit_price = get_rate(total)
+	if total.billed_kg:
+		total.billing_rate = total.billed_amount / total.billed_kg
+	else:
+		total.amount_difference = None
+	for field in ("fat", "snf", "clr"):
+		total[field] = total[f"{field}_kg"] / kg * 100 if kg else 0
+
+	if group_field:
+		total[group_field] = entries[0].get(group_field)
+		total.member_name = _("Subtotal ({0} entries)").format(len(entries))
+		if group_field == "member":
+			total.member_name = f"{entries[0].member_name or ''} - {total.member_name}"
+	else:
+		total.member_name = _("Total ({0} entries)").format(len(entries))
+	return total
+
+
+def get_columns():
+	def column(label, fieldname, fieldtype, width=120, **extra):
+		return {"label": label, "fieldname": fieldname, "fieldtype": fieldtype, "width": width, **extra}
+
+	return [
+		column(_("Date"), "date", "Date"),
+		column(_("Shift"), "shift", "Data", 100),
+		column(_("Member"), "member", "Link", 130, options="Supplier"),
+		column(_("Member Name"), "member_name", "Data", 250),
+		column(_("DCS"), "dcs_id", "Link", 200, options="Warehouse"),
+		column(_("Milk Entry Status"), "entry_status", "Data", 140),
+		column(_("Qty (KG)"), "volume", "Float", precision=2),
+		column(_("Litre"), "litre", "Float", precision=2),
+		column(_("Fat%"), "fat", "Percent", 100, precision=2),
+		column(_("Fat(in kg)"), "fat_kg", "Float", precision=3),
+		column(_("SNF%"), "snf", "Percent", 100, precision=2),
+		column(_("SNF(in kg)"), "snf_kg", "Float", precision=3),
+		column(_("CLR"), "clr", "Float", 100, precision=2),
+		column(_("CLR(in kg)"), "clr_kg", "Float", precision=3),
+		column(_("Milk Entry Rate"), "unit_price", "Currency", 140),
+		column(_("Farmer Billing Rate"), "billing_rate", "Currency", 160),
+		column(_("Rate Difference"), "rate_difference", "Currency", 140),
+		column(_("Amount Difference"), "amount_difference", "Currency", 150),
+		column(_("Amount"), "total", "Currency", 140),
+		column(_("SNF Deduction"), "snf_deduction", "Currency", 140),
+		column(_("FAT Deduction"), "fat_deduction", "Currency", 140),
+		column(_("Incentive"), "incentive", "Currency"),
+		column(_("Purchase Invoice"), "parent", "Link", 180, options="Purchase Invoice"),
+		column(_("Invoice Status"), "status", "Data", 130),
+	]
