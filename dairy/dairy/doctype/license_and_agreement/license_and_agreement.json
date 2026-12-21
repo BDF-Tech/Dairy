@@ -26,7 +26,8 @@
   "column_break_validity",
   "expiry_date",
   "documents_section",
-  "attachment",
+  "documents",
+  "documents_preview",
   "remarks"
  ],
  "fields": [
@@ -49,13 +50,14 @@
   {"fieldname": "start_date", "fieldtype": "Date", "label": "Start Date"},
   {"fieldname": "column_break_validity", "fieldtype": "Column Break"},
   {"fieldname": "expiry_date", "fieldtype": "Date", "in_list_view": 1, "label": "Expiry / End Date", "reqd": 1},
-  {"fieldname": "documents_section", "fieldtype": "Section Break", "label": "Document"},
-  {"fieldname": "attachment", "fieldtype": "Attach", "label": "Attachment"},
+  {"fieldname": "documents_section", "fieldtype": "Section Break", "label": "Documents"},
+  {"fieldname": "documents", "fieldtype": "Table", "label": "Documents", "options": "License and Agreement Document"},
+  {"fieldname": "documents_preview", "fieldtype": "HTML", "label": "Preview", "print_hide": 1},
   {"fieldname": "remarks", "fieldtype": "Small Text", "label": "Remarks"}
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-21 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "dairy",
  "name": "License and Agreement",
