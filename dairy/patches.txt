@@ -21,3 +21,4 @@ dairy.patches.v1_0.tanker_inward_summary_no_total_row
 dairy.patches.v1_0.tanker_inward_cp_loss
 dairy.patches.v1_0.member_milk_ledger_no_total_row
 dairy.patches.v1_0.license_agreement_documents_table
+dairy.patches.v1_0.move_vehicle_log_to_dairy
