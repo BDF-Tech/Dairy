@@ -494,6 +494,7 @@ class TankerInward(Document):
 			return
 
 		self.validate_own_collection_mandatory()
+		self.validate_duplicate_shift()
 		self.clear_cp_tanker_rows_for_cp_collection()
 		self.validate_cp_tanker_inwards()
 
@@ -514,6 +515,49 @@ class TankerInward(Document):
 		if missing:
 			frappe.throw("Mandatory fields required: " + ", ".join(missing), frappe.MandatoryError)
 
+	def validate_duplicate_shift(self):
+		"""The milk of one DCS, date and shift can be in one Tanker Inward only (draft or submitted)."""
+		shifts = {(str(row.date), row.shift) for row in self.milk_received_from_dcs if row.date and row.shift}
+		if not (self.dcs and shifts):
+			return
+
+		dates = [date for date, _shift in shifts]
+		others = frappe.db.sql(
+			"""
+			SELECT ti.name, ti.docstatus, ti.owner, row.date, row.shift
+			FROM `tabTanker Inward` ti
+			INNER JOIN `tabMilk Received From DCS` row
+				ON row.parent = ti.name AND row.parenttype = 'Tanker Inward'
+				AND row.parentfield = 'milk_received_from_dcs'
+			WHERE ti.docstatus < 2
+				AND ti.name != %(name)s
+				AND ti.dcs = %(dcs)s
+				AND ti.milk_type = %(milk_type)s
+				AND row.date BETWEEN %(from_date)s AND %(to_date)s
+			ORDER BY row.date, row.shift DESC, ti.name
+			""",
+			{
+				"name": self.name or "",
+				"dcs": self.dcs,
+				"milk_type": self.milk_type,
+				"from_date": min(dates),
+				"to_date": max(dates),
+			},
+			as_dict=True,
+		)
+		duplicates = [
+			f"{frappe.utils.formatdate(d.date)} {d.shift}: "
+			f"{frappe.utils.get_link_to_form('Tanker Inward', d.name)} "
+			f"({'Submitted' if d.docstatus else 'Draft'}, by {d.owner})"
+			for d in others
+			if (str(d.date), d.shift) in shifts
+		]
+		if duplicates:
+			frappe.throw(
+				f"{self.milk_type} milk of {self.dcs} is already entered for:<br>" + "<br>".join(duplicates),
+				title="Duplicate Tanker Inward",
+			)
+
 	def clear_cp_tanker_rows_for_cp_collection(self):
 		# A CP collection inward itself never receives milk from other CP tankers
 		if self.dcs and frappe.get_cached_value("Warehouse", self.dcs, "custom_cp_warehouse"):
@@ -521,9 +565,14 @@ class TankerInward(Document):
 			self.milk_received_from_cp_tanker = []
 
 	def validate_cp_tanker_inwards(self):
-		tanker_ids = {row.tanker_id for row in self.milk_received_from_cp_tanker if row.tanker_id}
+		all_ids = [row.tanker_id for row in self.milk_received_from_cp_tanker if row.tanker_id]
+		tanker_ids = set(all_ids)
 		if not tanker_ids:
 			return
+
+		repeated = sorted({tanker_id for tanker_id in tanker_ids if all_ids.count(tanker_id) > 1})
+		if repeated:
+			frappe.throw(f"CP Tanker Inward added more than once: {', '.join(repeated)}")
 
 		if self.name in tanker_ids:
 			frappe.throw(f"Tanker Inward {self.name} can not be added as its own CP Tanker Inward.")
